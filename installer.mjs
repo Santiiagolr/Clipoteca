@@ -19,6 +19,8 @@ for (const file of fs.readdirSync(payload, { recursive: true, withFileTypes: tru
   const rel = path.relative(payload, path.join(file.parentPath, file.name)).replaceAll('\\', '/')
   if (
     file.isSymbolicLink() ||
+    /^(?:Referencias|Videos|Fuentes|Reels)$/i.test(file.name) ||
+    /^(?:vinculos\.json|.*\.lnk)$/i.test(file.name) ||
     (file.isFile() && /^cookies$/i.test(file.name)) ||
     /(^|\/)(?:\.git|\.cache|\.env.*|cookies\.txt|sesion(?:\.txt| Edge)|preferencias\.json|Biblioteca|Temporales|Mosaicos|Ficha\.json|.*\.sqlite.*|.*\.pfx|.*\.pem)$/i.test(
       rel,

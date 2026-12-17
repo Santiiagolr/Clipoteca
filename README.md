@@ -4,12 +4,12 @@ Biblioteca de publicaciones de Instagram para Windows x64. Guarda un mosaico Web
 
 ## Instalar en Windows
 
-1. Iniciá sesión con acceso al repositorio privado y descargá **Clipoteca-Setup-1.0.1-x64.exe** desde [Releases](../../releases/latest). Es el único archivo necesario. Los ZIP de código fuente son para desarrollo.
+1. Iniciá sesión con acceso al repositorio privado y descargá **Clipoteca-Setup-1.0.2-x64.exe** desde [Releases](../../releases/latest). Es el único archivo necesario. Los ZIP de código fuente son para desarrollo.
 2. En Windows 10 u 11 de 64 bits, cerrá Clipoteca y hacé doble clic en el instalador. La instalación normal incluye el modelo Whisper Large V3 Turbo y usa la CPU. Reservá al menos 3 GB libres además del instalador. Si falta Microsoft Visual C++ x64, el asistente necesita Internet y puede solicitar permiso de administrador para ese componente.
 3. Si tenés una GPU NVIDIA compatible, podés elegir **Agregar aceleración NVIDIA CUDA 12.4**. Descarga aproximadamente 736 MB y requiere espacio adicional para descomprimirlos. Con esta opción conviene disponer de 6 GB libres. Después de instalar, activala en **Configuración**.
 4. Abrí **Clipoteca** desde Inicio. El asistente ofrece un acceso al escritorio cuando no existe uno del mismo nombre. La aplicación se abre en **Por utilizar** y no requiere instalar Node.js ni usar la terminal.
 
-El instalador no cuenta con firma comercial. Para comprobar la integridad de la descarga usá `Get-FileHash .\Clipoteca-Setup-1.0.1-x64.exe` en PowerShell y compará el valor con el archivo `.sha256` de la versión.
+El instalador no cuenta con firma comercial. Para comprobar la integridad de la descarga usá `Get-FileHash .\Clipoteca-Setup-1.0.2-x64.exe` en PowerShell y compará el valor con el archivo `.sha256` de la versión.
 
 Para actualizar, cambiar de CPU a CUDA o reparar, volvé a ejecutar el asistente. Para quitar el programa usá **Configuración de Windows → Aplicaciones → Clipoteca → Desinstalar**. Se conservan la biblioteca, las preferencias y el perfil de Edge. Si vas a dejar de usar la computadora, cerrá la sesión de Instagram y borrá las cookies en Clipoteca antes de desinstalar.
 
@@ -25,6 +25,10 @@ Para actualizar, cambiar de CPU a CUDA o reparar, volvé a ejecutar el asistente
 La instalación empieza vacía. Los datos viven en `%LOCALAPPDATA%\Clipoteca`. La biblioteca inicial es `Biblioteca`. La sesión, las preferencias y los datos de ventana son independientes del directorio del ejecutable. Para hacer un respaldo, cerrá la aplicación y copiá la carpeta de biblioteca activa. No compartas tu perfil ni tu carpeta de datos. El servicio de la aplicación se limita a la interfaz de bucle local en el puerto 47941. Utilizalo con una cuenta de Windows de confianza.
 
 En **Configuración → Abrir fuentes** podés agregar material a la biblioteca activa. Después pulsá **Actualizar índice**.
+
+Las fichas de **Utilizados** se guardan en la carpeta `Utilizados`. Al abrir una biblioteca anterior se actualizan las rutas de las fichas de `Archivados` o `Utilizado`, sin cambiar estados ni proyectos. Si ya existe una carpeta de destino distinta, la aplicación conserva ambas y avisa del conflicto.
+
+Para usar editables y notas sin moverlos, el archivo opcional `%LOCALAPPDATA%\Clipoteca\vinculos.json` admite las rutas absolutas `biblioteca`, `reels` y `notas`. Solo se aplica a la biblioteca indicada. El objeto opcional `proyectos` usa el nombre de cada editable como clave y permite conservar su `id` de catálogo y especificar rutas a su `medio` y `guion`. Guardá este archivo privado junto con el respaldo de tu configuración.
 
 - `Fuentes/Reels/<nombre>/index.html` identifica cada proyecto de HyperFrames. Se pueden incluir un guion de texto, subtítulos o una captura histórica de la cuadrícula del carrusel. Para vista previa usá proyectos de confianza.
 - `Fuentes/Notas/Reels y versiones.md` es un índice opcional de Obsidian. Si existe, vinculá cada pieza con su ficha antes de completar la reserva desde la línea de comandos.

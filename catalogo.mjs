@@ -1,8 +1,20 @@
 import path from 'node:path'
 import fs from 'node:fs'
-import { root, sha, read, json, allFiles, enlaces, check } from './util.mjs'
+import { base, root, sha, read, json, allFiles, enlaces, check } from './util.mjs'
 import { recortar } from './imagen.mjs'
-export const folder = (name) => path.join(root(), 'Reels', name)
+// Los vínculos son privados de este usuario y se aplican únicamente a la biblioteca elegida.
+export function fuentes() {
+  const dir = root()
+  const config = path.join(base, 'vinculos.json')
+  if (fs.existsSync(config)) {
+    const datos = json(config)
+    if (path.resolve(datos.biblioteca).toLowerCase() === path.dirname(dir).toLowerCase())
+      return datos
+  }
+  return { reels: path.join(dir, 'Reels'), notas: path.join(dir, 'Notas') }
+}
+export const folder = (name) => path.join(fuentes().reels, name)
+export const indiceProyectos = () => path.join(fuentes().notas, 'Reels y versiones.md')
 export function accesoProyecto(name) {
   const dir = folder(name)
   check(
@@ -11,24 +23,28 @@ export function accesoProyecto(name) {
   )
   return { directorio: dir, acceso: dir, nombre: name }
 }
-function guion(dir) {
+function guion(dir, archivo) {
+  if (archivo && fs.existsSync(archivo)) {
+    if (/\.md$/i.test(archivo)) return storyboard(archivo)
+    return textoGuion(archivo)
+  }
   for (const sub of ['', 'fuentes', 'voces', 'assets']) {
     const base = path.join(dir, sub)
     const archivos = allFiles(base)
     const nombre =
       archivos.find((n) => /^(guion|narrac|locuci).*\.txt$/i.test(n)) ||
       archivos.find((n) => /\.srt$/i.test(n))
-    if (nombre) {
-      const texto = read(path.join(base, nombre))
-      return /\.srt$/i.test(nombre)
-        ? texto
-            .split(/\r?\n/)
-            .filter((l) => l && !/^\d+$|-->/.test(l))
-            .join(' ')
-        : texto.trim()
-    }
+    if (nombre) return textoGuion(path.join(base, nombre))
   }
-  const story = path.join(dir, 'STORYBOARD.md')
+  return storyboard(path.join(dir, 'STORYBOARD.md'))
+}
+function textoGuion(file) {
+  const texto = read(file)
+  return /\.srt$/i.test(file)
+    ? texto.split(/\r?\n/).filter((l) => l && !/^\d+$|-->/.test(l)).join(' ')
+    : texto.trim()
+}
+function storyboard(story) {
   return fs.existsSync(story)
     ? read(story)
         .split('\n')
@@ -38,8 +54,8 @@ function guion(dir) {
     : ''
 }
 export function proyectos() {
-  const reels = folder('')
-  const indice = path.join(root(), 'Notas', 'Reels y versiones.md')
+  const { reels, proyectos: vinculos } = fuentes()
+  const indice = indiceProyectos()
   const catalog = fs.existsSync(indice) ? read(indice) : null
   const movies = ['', 'Subidos', 'Historias', 'Historias/Historias Subidas'].flatMap((sub) => {
     const dir = path.join(reels, sub)
@@ -49,7 +65,7 @@ export function proyectos() {
   })
   const result = []
   for (const name of allFiles(reels)) {
-    const dir = folder(name)
+    const dir = path.join(reels, name)
     if (!fs.existsSync(path.join(dir, 'index.html'))) continue
     const ficha =
       catalog === null
@@ -58,7 +74,8 @@ export function proyectos() {
             .split('\n')
             .find((l) => l.includes('../Reels/' + name + '/index.html'))
             ?.match(/\[\[([^\]|]+)/)?.[1] || (catalog.includes('[[' + name + ']]') ? name : null)
-    const texto = guion(dir)
+    const vinculo = vinculos?.[name]
+    const texto = guion(dir, vinculo?.guion)
     const ruta = ['fuentes', 'referencia', '']
       .map((sub) => {
         const base = path.join(dir, sub)
@@ -70,10 +87,10 @@ export function proyectos() {
       .filter((f) => path.parse(f).name === name || path.basename(f).startsWith(name + ' '))
       .sort()
       .at(-1)
-    const file = ruta || movie
+    const file = vinculo?.medio && fs.existsSync(vinculo.medio) ? vinculo.medio : ruta || movie
     const firma = sha([texto, ficha, file, file && fs.statSync(file).mtimeMs].join('|'))
     result.push({
-      id: 'proyecto-' + sha(name).slice(0, 14),
+      id: vinculo?.id || 'proyecto-' + sha(name).slice(0, 14),
       proyecto: name,
       titulo: name,
       ficha,

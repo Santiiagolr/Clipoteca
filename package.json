@@ -22,7 +22,7 @@
     "hyperframes": "0.10.46"
   },
   "productName": "Clipoteca",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Biblioteca local de publicaciones de Instagram",
   "main": "desktop.cjs",
   "devDependencies": {

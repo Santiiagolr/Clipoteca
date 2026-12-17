@@ -2,14 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { atomic, check, json, mkdir, sha } from './util.mjs'
 
-export const grupos = [
-  'Por utilizar',
-  'En producción',
-  'Utilizado',
-  'Referencia',
-  'Mis proyectos',
-  'Archivados',
-]
+export const grupos = ['Por utilizar', 'En producción', 'Utilizados', 'Referencia', 'Mis proyectos']
+export const anteriores = ['Archivados', 'Utilizado']
 export const imagen = 'Imágenes/Mosaico.webp'
 export const subtitulo = 'Voz/Subtítulos.srt'
 const ficha = 'Ficha.json'
@@ -22,8 +16,11 @@ const textos = [
   'Voz/Guion.txt',
 ]
 const existe = (p) => fs.lstatSync(p, { throwIfNoEntry: false })
-const grupo = (r) =>
-  r.archivada ? 'Archivados' : r.propia ? 'Mis proyectos' : r.reservada ? 'En producción' : r.estado
+function grupo(r) {
+  if (r.propia && !r.archivada) return 'Mis proyectos'
+  if (r.estado === 'Utilizado') return 'Utilizados'
+  return r.reservada ? 'En producción' : r.estado
+}
 
 function nombre(r) {
   const ocr = r.placas?.[0]?.ocr?.split(/\r?\n/).find((l) => (l.match(/\p{L}{3,}/gu) || []).length >= 3)
@@ -61,7 +58,8 @@ function nombre(r) {
 export function ruta(dir, rel, parte = '') {
   const [zona, hoja, ...resto] = rel.split('/')
   check(
-    grupos.includes(zona) && hoja && !resto.length && !/[\\:<>"/|?*\x00-\x1f]|[. ]$/.test(hoja),
+    (grupos.includes(zona) || anteriores.includes(zona)) &&
+      hoja && !resto.length && !/[\\:<>"/|?*\x00-\x1f]|[. ]$/.test(hoja),
     'Carpeta de ficha inválida.',
   )
   check(!parte || [ficha, imagen, subtitulo, ...textos].includes(parte), 'Archivo de ficha inválido.')

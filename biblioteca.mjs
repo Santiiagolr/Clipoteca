@@ -1,4 +1,4 @@
-import { guardar, preparar, medir, ruta, imagen, subtitulo, borrarFicha, grupos } from './carpetas.mjs'
+import { guardar, preparar, medir, ruta, imagen, subtitulo, borrarFicha, grupos, anteriores } from './carpetas.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -112,6 +112,9 @@ export class Biblioteca {
       this.run(
         "UPDATE refs SET pendiente=1 WHERE datos IS NOT NULL AND json_extract(datos,'$.carpeta') IS NULL",
       )
+      // Reutilizar la sincronización recuperable de carpetas sin tocar el estado ni el proyecto.
+      for (const grupo of anteriores)
+        this.run("UPDATE refs SET pendiente=1 WHERE json_extract(datos,'$.carpeta') GLOB ?", grupo + '/*')
     })
     this.run(
       "UPDATE refs SET tarea='Pendiente',paso='Recuperada tras interrupción',progreso=0 WHERE tarea='Procesando'",
@@ -161,7 +164,7 @@ export class Biblioteca {
       }
     }
     this.errorCarpetas = errores.length ? 'Revisá las carpetas pendientes. ' + errores[0] : null
-    for (const dir of [this.img, this.txt]) {
+    for (const dir of [this.img, this.txt, ...anteriores.map((g) => path.join(this.dir, g))]) {
       const st = fs.lstatSync(dir, { throwIfNoEntry: false })
       if (st?.isDirectory() && !st.isSymbolicLink() && !fs.readdirSync(dir).length) {
         try {

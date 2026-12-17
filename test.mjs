@@ -10,7 +10,7 @@ const home = fs.mkdtempSync(path.join(os.tmpdir(), 'clipoteca-test-'))
 process.env.CLIPOTECA_HOME = home
 const { Biblioteca, defaults } = await import('./biblioteca.mjs')
 const { originales, root, enlaces, deps } = await import('./util.mjs')
-const { historicos } = await import('./catalogo.mjs')
+const { historicos, proyectos, indiceProyectos } = await import('./catalogo.mjs')
 
 test('Enlaces contiguos y repetidos', () => {
   const a = 'https://www.instagram.com/p/Ejemplo_1/?x=abc=='
@@ -92,6 +92,53 @@ test('Biblioteca nueva, proyectos opcionales, estados, OCR, vídeo y limpieza', 
   assert.throws(() => lib.estado(r.id, 'Utilizado'), /proyecto asociado/)
   lib.estado(r.id, 'Utilizado', 'Demo')
   assert.equal(lib.lista({ carpeta: 'utilizados' }).items[0].proyecto, 'Demo')
+  const usada = lib.detail(r.id)
+  assert.match(usada.carpeta, /^Utilizados\//)
+  // Simular una ficha anterior, incluida una interrupción entre el traslado y la sincronización.
+  for (const anterior of ['Archivados', 'Utilizado']) {
+    const rel = usada.carpeta.replace('Utilizados/', anterior + '/')
+    const origen = path.join(originales, usada.carpeta)
+    const destino = path.join(originales, rel)
+    fs.mkdirSync(path.dirname(destino), { recursive: true })
+    if (anterior === 'Archivados') fs.renameSync(origen, destino)
+    const file = path.join(anterior === 'Archivados' ? destino : origen, 'Ficha.json')
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replaceAll('Utilizados/', anterior + '/'))
+    lib.run("UPDATE refs SET datos=replace(datos,'Utilizados/',?) WHERE id=?", anterior + '/', r.id)
+    const migrada = new Biblioteca(defaults)
+    try {
+      assert.equal(migrada.errorCarpetas, null)
+      const ficha = migrada.detail(r.id)
+      assert.equal(ficha.carpeta, usada.carpeta)
+      assert.equal(ficha.estado, 'Utilizado')
+      assert.equal(ficha.proyecto, 'Demo')
+      assert.equal(ficha.mosaico.sha256, usada.mosaico.sha256)
+      assert.ok(fs.existsSync(path.join(originales, ficha.mosaico.archivo)))
+      assert.ok(!fs.existsSync(path.dirname(destino)))
+      assert.equal(JSON.parse(fs.readFileSync(path.join(origen, 'Ficha.json'))).carpeta, ficha.carpeta)
+    } finally {
+      migrada.db.close()
+    }
+  }
   assert.deepEqual(fs.readdirSync(lib.temp), [])
   assert.equal(lib.get('PRAGMA integrity_check').integrity_check, 'ok')
+  // La configuración local mantiene el identificador del proyecto al cambiar de ubicación.
+  const previo = proyectos()[0]
+  const externo = path.join(home, 'Editables')
+  const notas = path.join(home, 'Notas externas')
+  fs.mkdirSync(externo)
+  fs.renameSync(project, path.join(externo, 'Demo'))
+  const config = path.join(home, 'vinculos.json')
+  const vinculo = {
+    biblioteca: originales,
+    reels: externo,
+    notas,
+    proyectos: { Demo: { id: previo.id } },
+  }
+  fs.writeFileSync(config, JSON.stringify(vinculo))
+  assert.equal(indiceProyectos(), path.join(notas, 'Reels y versiones.md'))
+  assert.deepEqual(proyectos(), [previo])
+  assert.equal(lib.importar(), 0)
+  await lib.running
+  fs.writeFileSync(config, JSON.stringify({ ...vinculo, biblioteca: path.join(home, 'Otra') }))
+  assert.deepEqual(proyectos(), [])
 })

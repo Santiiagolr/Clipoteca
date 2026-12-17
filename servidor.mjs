@@ -5,7 +5,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { app, base, root, modelos, atomic, check, json, allFiles, run, read } from './util.mjs'
 import { Biblioteca, defaults } from './biblioteca.mjs'
-import { accesoProyecto, proyectos } from './catalogo.mjs'
+import { accesoProyecto, proyectos, fuentes } from './catalogo.mjs'
 import { sesion, acceso, instagram } from './instagram.mjs'
 import { randomUUID } from 'node:crypto'
 
@@ -115,7 +115,7 @@ async function api(name, b) {
     case 'previa':
       return lib.links(b.texto)
     case 'agregar':
-      if (!prueba && !lib.running) lib.importar()
+      if (!lib.running) lib.importar()
       return lib.links(b.texto, true)
     case 'cancelar':
       lib.cancelar(b.id)
@@ -261,7 +261,7 @@ async function api(name, b) {
       break
     }
     case 'fuentes':
-      for (const folder of ['Reels', 'Notas', 'Referencias'])
+      for (const folder of fuentes().biblioteca ? ['Referencias'] : ['Reels', 'Notas', 'Referencias'])
         fs.mkdirSync(path.join(root(), folder), { recursive: true })
       abrir(root())
       break

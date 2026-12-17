@@ -2,8 +2,8 @@ import { ruta, imagen as vista } from './carpetas.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { base, root, json, originales, check } from './util.mjs'
-import { proyectos, accesoProyecto } from './catalogo.mjs'
+import { base, json, originales, check } from './util.mjs'
+import { proyectos, accesoProyecto, indiceProyectos } from './catalogo.mjs'
 
 const args = process.argv.slice(2)
 const comando = args.find((a) => a.startsWith('--'))
@@ -108,7 +108,7 @@ db.close()
 console.log(
   JSON.stringify(
     {
-      catalogo: path.join(root(), 'Notas', 'Reels y versiones.md'),
+      catalogo: indiceProyectos(),
       revisar: pendientes.map((p) => p.proyecto),
       proyectosFueraDelIndice: catalogo.filter((p) => fueraDelIndice.has(p.id)).map((p) => p.proyecto),
       criterio:
