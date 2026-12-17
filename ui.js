@@ -1,0 +1,891 @@
+'use strict'
+const $ = (s) => document.querySelector(s)
+const esc = (v) =>
+  String(v ?? '').replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+  )
+const ico = (n) => `<img class="ico" src="/icons/${n}.svg" alt="">`
+const bytes = (n) =>
+  new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 }).format(
+    n >= 1e9 ? n / 1e9 : n >= 1e6 ? n / 1e6 : n / 1000,
+  ) + (n >= 1e9 ? ' GB' : n >= 1e6 ? ' MB' : ' KB')
+const date = (s) =>
+  s
+    ? new Intl.DateTimeFormat('es-AR', { dateStyle: 'medium' }).format(
+        new Date(s.length === 10 ? s + 'T12:00' : s),
+      )
+    : ''
+const tag = (s) => `<span class="tag" data-state="${esc(s)}">${esc(s)}</span>`
+const empty = (icon, title, desc, html = '') =>
+  `<div class="empty">${ico(icon)}<h2>${esc(title)}</h2><p>${esc(desc)}</p>${html}</div>`
+const button = (id, txt = 'Ver referencia') => `<button data-id="${esc(id)}">${esc(txt)}</button>`
+let timer,
+  view,
+  last,
+  limit = 36,
+  version = 0,
+  previewNum = 0,
+  actual,
+  activeTab,
+  texts,
+  closed = false
+function notify(msg) {
+  const toast = $('#toast')
+  const parent = document.querySelector('dialog[open]') || document.body
+  parent.append(toast)
+  toast.textContent = msg
+  toast.hidden = false
+  clearTimeout(timer)
+  timer = setTimeout(() => (toast.hidden = true), 4500)
+}
+async function api(key, data = {}) {
+  const res = await fetch('/api/' + key, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Clipoteca': 'local' },
+    body: JSON.stringify(data),
+  })
+  const r = await res.json()
+  if (!res.ok) throw Error(r.error)
+  return r
+}
+window.addEventListener('unhandledrejection', (ev) => notify(ev.reason.message || String(ev.reason)))
+const cuenta = (r) =>
+  r.autor
+    ? (/^[\w.]+$/.test(r.autor) ? '@' : '') + r.autor
+    : r.origen === 'Catálogo'
+      ? 'Catálogo local'
+      : 'Archivo local'
+const tipo = (r) =>
+  r.tipo === 'Carrusel'
+    ? r.cantidad + ' placas'
+    : r.duracion
+      ? Math.floor(r.duracion / 60) + ':' + String(Math.floor(r.duracion % 60)).padStart(2, '0')
+      : r.tipo
+const resumen = (r) =>
+  `<span class="sub">${ico(r.tipo === 'Carrusel' ? 'layers' : r.tipo === 'Foto' ? 'image' : 'clapperboard')}${esc(cuenta(r))} · ${esc(tipo(r))}</span>`
+const names = {
+  referencias: 'Referencias',
+  proyectos: 'Mis proyectos',
+  utilizados: 'Utilizados',
+  produccion: 'Por utilizar',
+}
+const tipos = ['Carrusel', 'Reel', 'Foto', 'Proyecto']
+const defaultShelf = $('.folders [data-shelf]').dataset.shelf
+let shelf = defaultShelf,
+  hiddenTypes = [],
+  selecting = false,
+  visible = [],
+  recent = [],
+  pendingDelete = [],
+  busy = false
+const selected = new Set()
+const commands = {
+  utilizar: ['clapperboard', 'Marcar como Por utilizar'],
+  consulta: ['images', 'Marcar como Referencia'],
+  utilizado: ['check', 'Marcar como Utilizado'],
+  liberar: ['undo-2', 'Liberar reserva'],
+  utilizados: ['check', 'Mover a Utilizados'],
+  restaurar: ['folder-input', 'Volver a Mis proyectos'],
+  proyectos: ['folder-input', 'Mover a Mis proyectos'],
+  referencias: ['folder-output', 'Sacar de Mis proyectos'],
+  eliminar: ['trash-2', 'Eliminar'],
+}
+const cambios = { utilizar: 'Por utilizar', consulta: 'Referencia', utilizado: 'Utilizado' }
+function actions(rows, source) {
+  const own = rows.every((x) => x.propia && !x.archivada)
+  const canMove = rows.every((x) => !x.archivada && x.origen !== 'Catálogo' && !x.reservada)
+  const actions = []
+  if (
+    source !== 'detail' &&
+    !own &&
+    rows.length &&
+    rows.every((x) => x.origen !== 'Catálogo' && !x.tarea && x.estado !== 'Utilizado')
+  ) {
+    for (const [key, state] of Object.entries(cambios)) {
+      if (rows.every((x) => x.estado !== state)) actions.push(key)
+    }
+  }
+  if (rows.length && rows.every((x) => x.reservada)) actions.push('liberar')
+  if (rows.length && rows.every((x) => x.propia && x.archivada)) actions.push('restaurar')
+  if (rows.length && own && rows.every((x) => x.estado === 'Utilizado' && x.proyecto))
+    actions.push('utilizados')
+  else if (rows.length && canMove) actions.push(own ? 'referencias' : 'proyectos')
+  actions.push('eliminar')
+  return actions
+    .map((key) => {
+      const [icon, name] = commands[key]
+      return `<button data-org="${key}" data-source="${source}" class="${key === 'eliminar' ? 'remove' : ''}" ${rows.length ? '' : 'disabled'}>${ico(icon)}${name}</button>`
+    })
+    .join('')
+}
+const editable = (r) => !['Pendiente', 'Procesando'].includes(r.tarea)
+function card(r, selection = false) {
+  const pick = selection && selecting,
+    chosen = selected.has(r.id)
+  const mode = pick
+    ? `data-pick="${r.id}" aria-pressed="${chosen}" ${editable(r) ? '' : 'disabled'}`
+    : `data-id="${r.id}"`
+  return `<article class="entry">
+  <button class="card" ${mode} title="${esc(r.titulo)}">
+   <span class="media">${r.imagen ? `<img loading="lazy" alt="" src="/imagen/${r.id}">` : ico('book-open')}
+   ${pick ? `<span class="pickmark">${ico('check')}</span>` : ''}</span>
+   <span class="cardbody"><strong>${esc(r.titulo)}</strong>${resumen(r)}
+   <span class="row">${tag(r.estado)}${r.reservada ? tag('Reservado') : ''}<time title="${r.fecha ? 'Publicación' : 'Ingreso a la biblioteca'}">${date(r.fecha || r.descarga)}</time></span></span>
+  </button>
+  ${
+    pick || !editable(r)
+      ? ''
+      : `<details class="dropdown cardActions"><summary title="Opciones" aria-label="Opciones de ${esc(r.titulo)}">${ico('ellipsis')}</summary>
+    <div class="popup">${actions([r], 'card:' + r.id)}</div></details>`
+  }
+  </article>`
+}
+function readTypes() {
+  try {
+    hiddenTypes = JSON.parse(localStorage.getItem('clipoteca:ocultos:' + shelf) || '[]').filter((x) =>
+      tipos.includes(x),
+    )
+  } catch {
+    hiddenTypes = []
+  }
+  typeControls()
+}
+function typeControls() {
+  const shown = tipos.filter((t) => !hiddenTypes.includes(t))
+  $('#tipo summary span').textContent =
+    shown.length === 4 ? 'Todos los tipos' : shown.length === 1 ? shown[0] : shown.length + ' de 4 tipos'
+  $('#tipo').classList.toggle('filtered', shown.length !== 4)
+  $('#typeChoices').innerHTML = tipos
+    .map(
+      (
+        t,
+      ) => `<div class="row"><label class="tick"><input type="checkbox" value="${t}" ${shown.includes(t) ? 'checked' : ''}>${t}</label>
+  <button class="plain" data-only="${t}" aria-label="Mostrar solo ${t}">Solo</button></div>`,
+    )
+    .join('')
+}
+function filterChange() {
+  limit = 36
+  selected.clear()
+  library()
+}
+function applyTypes(hidden) {
+  hiddenTypes = hidden
+  try {
+    localStorage.setItem('clipoteca:ocultos:' + shelf, JSON.stringify(hiddenTypes))
+  } catch {}
+  typeControls()
+  filterChange()
+}
+$('#typeChoices').onchange = (e) => {
+  const t = e.target.value
+  applyTypes(e.target.checked ? hiddenTypes.filter((x) => x !== t) : [...hiddenTypes, t])
+  $('#typeChoices input[value="' + t + '"]').focus()
+}
+$('#allTypes').onclick = () => {
+  applyTypes([])
+  $('#tipo').open = false
+}
+$('#reset').onclick = () => {
+  $('#buscar').value = ''
+  $('#estado').value = ''
+  applyTypes([])
+}
+for (const e of ['#buscar', '#estado']) $(e).oninput = filterChange
+function selectedRows() {
+  return visible.filter((r) => selected.has(r.id))
+}
+function updateSelection() {
+  $('#selection').hidden = !selecting
+  $('#select').setAttribute('aria-pressed', String(selecting))
+  $('#select').innerHTML = selecting ? ico('x') + 'Cancelar' : ico('square-check') + 'Seleccionar'
+  $('#select').disabled = !selecting && !visible.some(editable)
+  if (!selecting) return
+  const rows = selectedRows()
+  $('#picked').textContent = rows.length === 1 ? '1 elemento' : rows.length + ' elementos'
+  const available = visible.filter(editable).length
+  $('#pickAll').checked = rows.length > 0 && available === rows.length
+  $('#pickAll').indeterminate = rows.length > 0 && rows.length < available
+  $('#pickAll').disabled = !available
+  $('#bulk').innerHTML = actions(rows, 'bulk')
+  for (const btn of document.querySelectorAll('#grid [data-pick]'))
+    btn.setAttribute('aria-pressed', String(selected.has(btn.dataset.pick)))
+}
+function drawGrid() {
+  $('#productionNote').hidden = shelf !== 'produccion'
+  if (visible.length) $('#grid').innerHTML = visible.map((r) => card(r, true)).join('')
+  else if (!$('#filtered').hidden)
+    $('#grid').innerHTML = empty(
+      'search',
+      'Sin resultados',
+      'Probá con otra búsqueda o limpiá los filtros de esta carpeta.',
+    )
+  else if (shelf === 'produccion')
+    $('#grid').innerHTML = empty(
+      'clapperboard',
+      'No hay publicaciones por utilizar',
+      'Agregá enlaces o marcá una ficha como «Por utilizar».',
+      '<a href="#biblioteca/referencias">Ver referencias</a>',
+    )
+  else if (shelf === 'utilizados')
+    $('#grid').innerHTML = empty(
+      'check',
+      'Todavía no hay publicaciones utilizadas',
+      'Cuando uses una publicación, marcala como «Utilizado» y elegí el proyecto.',
+    )
+  else if (shelf === 'proyectos')
+    $('#grid').innerHTML = empty(
+      'folder',
+      'Todavía no hay proyectos',
+      'Podés mover tus publicaciones a esta carpeta o actualizar el catálogo desde Configuración.',
+    )
+  else
+    $('#grid').innerHTML = empty(
+      'images',
+      'Todavía no hay fichas de consulta',
+      'Marcá una publicación como «Referencia» para guardarla acá.',
+      '<a href="#biblioteca/produccion">Ver Por utilizar</a>',
+    )
+  updateSelection()
+}
+function selectMode(on) {
+  selecting = on
+  selected.clear()
+  drawGrid()
+}
+$('#select').onclick = () => selectMode(!selecting)
+$('#pickAll').onchange = (e) => {
+  selected.clear()
+  if (e.target.checked)
+    visible
+      .filter(editable)
+      .slice(0, 500)
+      .forEach((r) => selected.add(r.id))
+  updateSelection()
+}
+async function library() {
+  const seq = ++version
+  const buscar = $('#buscar').value,
+    estado = $('#estado').value
+  const r = await api('lista', { buscar, estado, carpeta: shelf, ocultos: hiddenTypes, limit })
+  if (seq !== version) return
+  for (const a of document.querySelectorAll('[data-shelf]')) {
+    const key = a.dataset.shelf
+    a.querySelector('span').textContent = r.carpetas[key]
+    if (key === shelf) a.setAttribute('aria-current', 'page')
+    else a.removeAttribute('aria-current')
+  }
+  $('#filtered').hidden = !buscar.trim() && !estado && !hiddenTypes.length
+  $('#total').textContent = r.total === 1 ? '1 resultado' : r.total + ' resultados'
+  const previous = new Map(visible.map((r) => [r.id, r.versionFicha]))
+  visible = r.items
+  for (const id of selected)
+    if (!visible.some((r) => r.id === id && r.versionFicha === previous.get(id))) selected.delete(id)
+  drawGrid()
+  $('#more').hidden = r.items.length >= r.total
+}
+$('#more').onclick = () => {
+  limit += 36
+  library()
+}
+function closeMenus(except) {
+  for (const menu of document.querySelectorAll('details[open]')) if (menu !== except) menu.open = false
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return
+  const open = document.querySelector('details[open]')
+  if (open) {
+    closeMenus()
+    open.querySelector('summary').focus()
+  } else if (selecting) selectMode(false)
+})
+async function chooseAction(btn) {
+  if (busy) return
+  const { org, source } = btn.dataset
+  const rows =
+    source === 'bulk'
+      ? selectedRows()
+      : source === 'detail'
+        ? [actual]
+        : (view === 'descargar' ? recent : visible).filter((x) => 'card:' + x.id === source)
+  closeMenus()
+  if (!rows.length) return
+  if (org === 'utilizado') {
+    const { proyectos } = await api('detalle', { id: rows[0].id })
+    $('#usageLabel').textContent =
+      rows.length === 1
+        ? 'Proyecto para «' + rows[0].titulo + '»'
+        : 'Proyecto para las ' + rows.length + ' fichas'
+    $('#usageProject').innerHTML = '<option value="">Elegí un proyecto</option>' + options(proyectos)
+    $('#usage form').onsubmit = (event) => {
+      event.preventDefault()
+      $('#usage').close()
+      organize(org, rows, $('#usageProject').value)
+    }
+    $('#usage').showModal()
+    return
+  }
+  if (org !== 'eliminar') return organize(org, rows)
+  pendingDelete = rows
+  $('#deleteTitle').textContent =
+    rows.length === 1 ? '¿Eliminar este elemento?' : '¿Eliminar estos ' + rows.length + ' elementos?'
+  $('#deleteList').innerHTML = rows
+    .map((r) => `<li>${esc(r.titulo)}<small>${esc(r.tipo)} · ${esc(r.id)}</small></li>`)
+    .join('')
+  $('#deletion').showModal()
+}
+$('#cancelUsage').onclick = () => $('#usage').close()
+$('#cancelDelete').onclick = () => $('#deletion').close()
+$('#confirmDelete').onclick = () => organize('eliminar', pendingDelete)
+async function organize(accion, rows, proyecto) {
+  if (busy || !rows.length) return
+  busy = true
+  const eliminar = accion === 'eliminar'
+  if (eliminar) $('#deletion').close()
+  try {
+    const fichas = rows.map(({ id, versionFicha }) => ({ id, versionFicha }))
+    const estado = cambios[accion]
+    const result = await api('organizar', {
+      accion: estado ? 'estado' : accion,
+      fichas,
+      estado,
+      proyecto,
+      confirmar: eliminar,
+    })
+    if (tabs.open) tabs.close()
+    selecting = false
+    selected.clear()
+    await poll(true)
+    if (view === 'descargar') await preview()
+    const plural = result.total === 1 ? '' : 's'
+    const msg = {
+      liberar: 'sin reserva',
+      utilizados: 'en Utilizados',
+      restaurar: 'en Mis proyectos',
+      proyectos: 'en Mis proyectos',
+      referencias: 'fuera de Mis proyectos',
+      eliminar: 'eliminado' + plural + ' de la biblioteca',
+    }
+    notify(
+      result.limpiezaPendiente
+        ? 'Quedaron archivos en uso. Reintentá la limpieza desde Configuración.'
+        : result.total +
+            ' elemento' +
+            plural +
+            ' ' +
+            (estado ? 'con estado «' + estado + '»' : msg[accion]),
+    )
+  } catch (e) {
+    notify(e.message)
+    await poll(true)
+  } finally {
+    busy = false
+    pendingDelete = []
+  }
+}
+let lote = []
+let registradas = new Set()
+let carpetaActiva
+const plural = (n, txt) => n + ' ' + txt + (n === 1 ? '' : 's')
+function linkLabel(r) {
+  if (!/^https:\/\/www\.instagram\.com\/(p|reel|tv)\/[\w-]+\/$/i.test(r.url)) return esc(r.titulo || r.id)
+  const label = r.url.slice('https://www.'.length, -1)
+  return `<a class="postLink" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(label)} ${ico('external-link')}</a>`
+}
+async function preview() {
+  const num = ++previewNum,
+    texto = $('#texto').value
+  $('#start').disabled = true
+  $('#pre').replaceChildren()
+  if (!texto.trim()) return
+  let data
+  try {
+    data = await api('previa', { texto })
+  } catch (e) {
+    if (num === previewNum) $('#pre').textContent = e.message
+    return
+  }
+  if (num !== previewNum) return
+  const { items, repetidos, orden = items.map((_, i) => i) } = data
+  const n = items.filter((x) => !x.existente).length
+  $('#start').disabled = !n
+  const counts = [
+    orden.length === 1 ? '1 enlace detectado' : orden.length + ' enlaces detectados',
+    n && plural(n, 'nuevo'),
+    items.length > n && plural(items.length - n, 'ya registrado'),
+    repetidos && plural(repetidos, 'repetido'),
+  ].filter(Boolean)
+  const primero = new Map()
+  $('#pre').innerHTML =
+    `<p>${items.length ? counts.join(' · ') : 'Pegá un enlace a una publicación o un reel de Instagram.'}</p>` +
+    orden
+      .map((pos, i) => {
+        const r = items[pos]
+        const anterior = primero.get(pos)
+        if (!anterior) primero.set(pos, i + 1)
+        const estado = anterior
+          ? 'Repetido del enlace ' + anterior
+          : (r.existente || r.tipo) + (r.carpeta ? ' · ' + names[r.carpeta] : '')
+        const ver =
+          !anterior && r.existente && !['Error', 'Pendiente', 'Procesando'].includes(r.existente)
+        return `<div class="line"><div>${i + 1}. ${linkLabel(r)}<span>${esc(estado)}</span></div>${ver ? button(r.id) : ''}</div>`
+      })
+      .join('')
+}
+// Buscar el inicio sin consumir el código. Puede terminar justo antes del siguiente «https».
+function separarEnlaces() {
+  const campo = $('#texto')
+  const texto = campo.value
+  const inicio =
+    /(?:https?:\/\/)?(?:(?:www|m)\.)?instagram\.com\/(?:[\w.]+\/)?(?:p|reels?|tv)\/(?=[\w-]{3})/gi
+  let anterior = -1
+  const cortes = []
+  for (const m of texto.matchAll(inicio)) {
+    const tramo = texto.slice(anterior, m.index)
+    if (anterior >= 0 && /^[\w-]{3,64}\/?(?:[?#][^\s<>"']*)?[,;| \t\u200b]*$/.test(tramo)) {
+      const separador = tramo.match(/[,;| \t\u200b]*$/)[0]
+      cortes.push([m.index - separador.length, m.index])
+    } else if (m.index && /[\w.@/-]/.test(texto[m.index - 1])) {
+      anterior = -1
+      continue
+    }
+    anterior = m.index + m[0].length
+  }
+  // Insertar desde el final conserva las posiciones y el cursor del pegado.
+  for (const [desde, hasta] of cortes.reverse()) campo.setRangeText('\n', desde, hasta, 'preserve')
+  // Los enlaces largos se desplazan horizontalmente. Los mensajes conservan el ajuste de texto.
+  const lineas = campo.value
+    .split('\n')
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const lista =
+    lineas.length > 1 &&
+    lineas.every((s) => /^(?:https?:\/\/)?(?:(?:www|m)\.)?instagram\.com\/\S+$/i.test(s))
+  campo.wrap = lista ? 'off' : 'soft'
+  if (lista) campo.scrollLeft = 0
+}
+$('#texto').oninput = (e) => {
+  if (e.inputType === 'insertFromPaste' || e.inputType === 'insertFromDrop' || e.data?.length > 1)
+    separarEnlaces()
+  preview()
+}
+$('#paste').onclick = async () => {
+  let t
+  try {
+    t = await navigator.clipboard.readText()
+  } catch {
+    $('#texto').focus()
+    notify('El navegador bloqueó la lectura. Pegá los enlaces con Ctrl + V.')
+    return
+  }
+  if (!t.trim()) return notify('El portapapeles está vacío.')
+  const campo = $('#texto')
+  campo.value += (campo.value && !campo.value.endsWith('\n') && !/^[\r\n]/.test(t) ? '\n' : '') + t
+  separarEnlaces()
+  await preview()
+}
+$('#clear').onclick = () => {
+  $('#texto').value = ''
+  $('#texto').wrap = 'soft'
+  preview()
+}
+$('#start').onclick = async () => {
+  $('#start').disabled = true
+  const texto = $('#texto').value
+  try {
+    const { items } = await api('agregar', { texto })
+    lote = items.map((r) => r.id)
+    registradas = new Set(
+      items
+        .filter((r) => r.existente && !active({ estado: r.existente }) && r.existente !== 'Error')
+        .map((r) => r.id),
+    )
+    const n = items.filter((r) => !r.existente).length
+    notify(n === 1 ? 'Se agregó 1 referencia a la cola.' : `Se agregaron ${n} referencias a la cola.`)
+    if ($('#texto').value === texto) $('#clear').click()
+    $('#queue').scrollTop = 0
+    await poll(true)
+  } finally {
+    if ($('#texto').value) preview()
+  }
+}
+const active = (r) => ['Procesando', 'Pendiente'].includes(r.estado)
+function queueRow(r) {
+  const pending = active(r),
+    error = r.estado === 'Error'
+  const format = r.tipo === 'Carrusel' ? `Carrusel · ${r.cantidad} placas` : r.tipo
+  const result = pending
+    ? r.paso
+    : error
+      ? 'Error · ' + r.paso
+      : [
+          registradas.has(r.id) ? 'Ya registrada' : '',
+          format || r.paso,
+          r.transcrita ? 'Transcripción lista' : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+  const remove =
+    error && r.url && !r.tipo
+      ? `<button class="plain" data-task="retirar" data-key="${esc(r.id)}">Retirar</button>`
+      : ''
+  const action =
+    pending || error
+      ? `<button data-task="${pending ? 'cancelar' : 'reintentar'}" data-key="${esc(r.id)}">${pending ? 'Cancelar' : 'Reintentar'}</button>`
+      : button(r.id, r.estado)
+  return `<div class="line" data-post="${esc(r.id)}" data-status="${esc(r.estado)}">
+    <div>${linkLabel(r)}<span>${esc(result)}</span>${pending ? `<progress aria-label="Progreso de ${esc(r.id)}" value="${r.progreso}" max="100"></progress>` : ''}</div>
+    <div class="queueActions">${remove}${action}</div></div>`
+}
+function queue(s) {
+  const group = s.lote || []
+  const ids = new Set(group.map((r) => r.id))
+  const rest = s.cola.filter((r) => !ids.has(r.id))
+  const waiting = group.filter(active).length
+  const errors = group.filter((r) => r.estado === 'Error').length
+  const summary = [
+    plural(group.length - waiting - errors, 'lista'),
+    waiting + ' en curso',
+    errors + ' con error',
+  ]
+  $('#progreso').textContent = waiting + rest.filter(active).length + ' en curso'
+  $('#queue').innerHTML =
+    (group.length
+      ? `<div class="batchHeading"><strong>Último lote</strong><span>${summary.join(' · ')}</span></div>` +
+        group.map(queueRow).join('') +
+        (rest.length ? '<div class="batchHeading"><strong>Otras descargas</strong></div>' : '')
+      : '') + rest.map(queueRow).join('') ||
+    empty('inbox', 'La cola está vacía', 'Acá vas a ver el avance de cada publicación.')
+}
+async function poll(force = false) {
+  if (closed) return
+  let s
+  try {
+    s = await api('inicio', view === 'descargar' ? { lote } : {})
+  } catch {
+    $('#status').textContent = 'Sin conexión'
+    $('#status').classList.add('off')
+    return
+  }
+  $('#status').textContent = s.ocupada ? 'Procesando' : 'Local'
+  $('#status').classList.remove('off')
+  if (s.fallo) notify(s.fallo)
+  const n = s.cola.filter((x) => ['Procesando', 'Pendiente'].includes(x.estado)).length
+  $('#nq').textContent = n || ''
+  $('#np').textContent = s.pares || ''
+  const change =
+    force ||
+    !last ||
+    last.total !== s.total ||
+    last.ocupada !== s.ocupada ||
+    last.pares !== s.pares ||
+    (!s.ocupada && last.revision !== s.revision)
+  if (view === 'descargar') {
+    if (
+      change ||
+      JSON.stringify(last.cola) !== JSON.stringify(s.cola) ||
+      JSON.stringify(last.lote) !== JSON.stringify(s.lote)
+    )
+      queue(s)
+    if (change) {
+      recent = (await api('lista', { carpeta: 'recientes', limit: 4 })).items
+      $('#recent').innerHTML = recent.map((r) => card(r)).join('')
+    }
+  }
+  last = s
+  if (change && view === 'biblioteca') await library()
+  if (change && view === 'duplicados') await pairs()
+}
+const big = (r) =>
+  r.mosaico
+    ? `<button class="big" data-zoom="${r.id}" aria-label="Ampliar mosaico"><img alt="Mosaico de ${esc(r.titulo)}" src="/imagen/${r.id}"><span class="zoom">${ico('maximize-2')}</span></button>`
+    : ''
+const tabs = $('#detail')
+function tab(name) {
+  activeTab = name
+  $('#tabs').innerHTML = Object.keys(texts)
+    .map((k) => `<button class="${name === k ? 'active' : ''}" data-tab="${k}">${k}</button>`)
+    .join('')
+  $('#content').textContent = texts[name] || 'Sin texto disponible.'
+  $('#copy').disabled = !texts[name]
+  $('#content').scrollTop = 0
+}
+function projectLinks(r) {
+  return r.proyecto
+    ? `<div class="assign"><strong>Proyecto asociado</strong><p>${esc(r.proyecto)}</p><div class="row"><button data-project="${r.id}">${ico('external-link')}Abrir en HyperFrames</button><button data-folder="${r.id}">${ico('folder-open')}Carpeta</button></div></div>`
+    : ''
+}
+function options(arr, value) {
+  return arr.map((x) => `<option ${x === value ? 'selected' : ''}>${esc(x)}</option>`).join('')
+}
+async function detail(id) {
+  const r = await api('detalle', { id })
+  actual = r
+  texts = {}
+  if (r.descripcion) texts['Descripción'] = r.descripcion
+  if (r.transcripcion) texts['Transcripción'] = r.transcripcion
+  if (r.guion) texts['Guion'] = r.guion
+  texts['OCR'] = r.placas.map((x) => x.etiqueta + '\n' + (x.ocr || 'Sin texto reconocido')).join('\n\n')
+  if (r.clips?.length && r.tipo !== 'Proyecto')
+    texts['Audio'] =
+      r.clips.map((v) => [v.voz, v.motor].filter(Boolean).join(' · ')).join('\n') +
+      '\n\nPausas sin voz de al menos 0,25 s\n' +
+      (r.silencios.map((s) => s.inicio + ' – ' + s.fin + ' s').join('\n') || 'Ninguna detectada')
+  if (tabs.contains($('#toast'))) document.body.append($('#toast'))
+  tabs.innerHTML = `<div class="top"><h2>${esc(r.titulo)}</h2><button class="close" aria-label="Cerrar">×</button></div>
+ <div class="modal"><div>${big(r)}
+ <div class="meta">${tag(r.estado)}${r.propia && !r.archivada ? 'Mis proyectos' : ''}${resumen(r)}${r.mosaico ? bytes(r.mosaico.bytes) : ''}</div>
+ <p>${r.fecha ? 'Publicación del ' + date(r.fecha) + ' · ' : ''}Guardada el ${date(r.descarga)}</p>
+ <div class="meta">${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Instagram ${ico('arrow-up-right')}</a>` : ''}
+ ${r.srt ? `<a href="/srt/${r.id}" download="${r.archivo}.srt">Descargar SRT ${ico('download')}</a>` : ''}</div>
+ <button data-material="${r.id}">${ico('folder-open')}Abrir archivos de la ficha</button>
+ ${projectLinks(r)}</div>
+ <div><div id="tabs" class="tabs"></div><div id="content" class="prose"></div><button id="copy">${ico('copy')}Copiar texto</button>
+ ${r.nota ? `<p>${esc(r.nota)}</p>` : ''}
+ ${
+   r.origen !== 'Catálogo' && !r.tarea
+     ? `<div class="assign"><strong>Estado</strong>
+ ${r.reservada ? '<p>Reservada para producción. Podés liberar la reserva sin cambiar el estado.</p>' : ''}
+ ${r.propia && !r.archivada ? '<p>Si cambiás el estado, la ficha saldrá de Mis proyectos y pasará a la categoría elegida.</p>' : ''}
+ <div class="row"><select id="nuevo" aria-label="Estado de la ficha">${options(Array.from($('#estado').options, (o) => o.value).filter(Boolean), r.estado)}</select><button id="save">Guardar</button></div>
+ <div class="row"><select id="project" aria-label="Proyecto asociado"><option value="">Elegí un proyecto</option>${options(r.proyectos, r.proyecto)}</select></div></div>`
+     : ''
+ }
+ <div class="similar"><strong>Referencias similares (${r.similares.length})</strong>${r.similares.map((x) => button(x.id, x.titulo + ' · ' + x.nivel + ' · ' + (x.decision || x.estado))).join('')}
+ ${r.similares.some((x) => !x.decision && !(x.a === r.id ? r.archivada : x.archivada)) ? '<p><a id="goPairs" href="#duplicados">Revisar coincidencias</a></p>' : ''}</div>
+ ${editable(r) ? `<div class="detailActions">${actions([r], 'detail')}</div>` : ''}</div></div>`
+  tab(Object.keys(texts)[0])
+  $('#copy').onclick = async () => {
+    await navigator.clipboard.writeText(texts[activeTab])
+    notify('Texto copiado')
+  }
+  if ($('#nuevo')) {
+    const change = () => {
+      $('#project').hidden = $('#nuevo').value !== 'Utilizado'
+      $('#save').disabled =
+        (r.reservada && $('#nuevo').value === 'Por utilizar') ||
+        (!$('#project').hidden && !$('#project').value)
+    }
+    $('#nuevo').onchange = change
+    $('#project').onchange = change
+    change()
+    $('#save').onclick = async () => {
+      await api('estado', {
+        id,
+        estado: $('#nuevo').value,
+        proyecto: $('#project').value,
+        versionFicha: r.versionFicha,
+      })
+      await detail(id)
+      notify('Estado guardado')
+      await poll(true)
+      if (view === 'descargar') await preview()
+    }
+  }
+  if ($('#goPairs'))
+    $('#goPairs').onclick = () => {
+      tabs.close()
+      $('#revision').value = ''
+      pairs()
+    }
+  if (!tabs.open) tabs.showModal()
+  tabs.scrollTop = 0
+}
+function compareCard(r) {
+  return `<div>${big(r)}<div class="row">${button(r.id, r.titulo)}${tag(r.estado)}</div><p>${esc(r.proyecto ? 'Proyecto · ' + r.proyecto : cuenta(r))}</p>
+ <div class="prose">${esc([r.descripcion, r.guion, r.transcripcion, ...r.placas.map((x) => x.ocr)].filter(Boolean).join('\n\n'))}</div></div>`
+}
+let position = 0
+async function pairs() {
+  const resueltos = !!$('#revision').value
+  const list = await api('pares', { resueltos })
+  const el = $('#pares')
+  if (!list.length) {
+    el.innerHTML = empty(
+      'columns-2',
+      resueltos ? 'Todavía no hay decisiones' : 'No hay coincidencias pendientes',
+      'Acá vas a poder comparar textos y mosaicos de publicaciones similares.',
+    )
+    return
+  }
+  position = Math.min(list.length - 1, Math.max(0, position))
+  const p = list[position]
+  const [a, b] = await Promise.all([api('detalle', { id: p.a }), api('detalle', { id: p.b })])
+  const pct = (n) => Math.round(n * 100) + ' %'
+  el.innerHTML = `<div class="row"><div class="row"><button data-next="-1" ${position === 0 ? 'disabled' : ''}>Anterior</button>${position + 1} de ${list.length}<button data-next="1" ${position + 1 === list.length ? 'disabled' : ''}>Siguiente</button></div><strong>Coincidencia ${esc(p.nivel.toLowerCase())} · Imagen ${pct(p.visual)} · Texto ${pct(p.texto)}</strong></div>
+ <div class="panel compare"><h2>${esc(p.motivo)}</h2>${p.diferencias.length ? `<div class="warning">${p.comparado === a.id ? 'Derecha → izquierda' : 'Izquierda → derecha'}<br>${p.diferencias.map(esc).join('<br>')}</div>` : ''}
+ <div class="split">${compareCard(a)}${compareCard(b)}</div>
+ <footer class="row"><strong>${resueltos ? 'Decisión · ' + esc(p.decision) : '¿Qué hacemos con la primera referencia?'}</strong>
+ <div class="row">${resueltos ? '<button data-resolve="">Volver a revisar</button>' : '<button data-resolve="Repetida">Descartar repetida</button><button class="primary" data-resolve="Nueva">Aporta información nueva</button>'}</div></footer></div>`
+  el.querySelectorAll('[data-resolve]').forEach(
+    (btn) =>
+      (btn.onclick = async () => {
+        await api('resolver', { a: p.a, b: p.b, decision: btn.dataset.resolve || null })
+        await poll(true)
+        notify('Decisión guardada')
+      }),
+  )
+}
+$('#revision').onchange = () => {
+  position = 0
+  pairs()
+}
+async function config(reset = true) {
+  const { ajustes, espacio, modelos, acceso } = await api('config')
+  if (carpetaActiva && carpetaActiva !== ajustes.carpeta) {
+    lote = []
+    registradas.clear()
+  }
+  carpetaActiva = ajustes.carpeta
+  if (reset)
+    for (const [name, v] of Object.entries(ajustes)) {
+      const e = $('#config').elements.namedItem(name)
+      if (e.type === 'checkbox') e.checked = v
+      else e.value = v
+    }
+  const total = Object.values(espacio).reduce((n, x) => n + x, 0)
+  $('#space').innerHTML = [
+    ['Biblioteca', total],
+    ['Mosaicos', espacio.mosaicos],
+    ['JSON y subtítulos', espacio.textos],
+    ['SQLite y registro de escritura', espacio.base],
+    ['Modelos aparte', modelos],
+  ]
+    .map(([k, n]) => `<div class="line"><span>${k}</span><strong>${bytes(n)}</strong></div>`)
+    .join('')
+  $('#edge').textContent =
+    (acceso.abierta ? 'Ventana abierta. ' : acceso.perfil ? 'Perfil creado. ' : '') +
+    'Iniciá sesión en el perfil exclusivo de Edge y activá el reintento en la configuración. Siempre probamos primero el acceso público.'
+}
+$('#config').onsubmit = async (e) => {
+  e.preventDefault()
+  const b = {}
+  for (const field of e.target.elements)
+    if (field.name)
+      b[field.name] =
+        field.type === 'checkbox'
+          ? field.checked
+          : field.type === 'number'
+            ? field.valueAsNumber
+            : field.value
+  await api('guardar', b)
+  notify('Configuración guardada')
+  await config()
+  poll(true)
+}
+$('#exit').onclick = async () => {
+  await api('cerrar')
+  closed = true
+  document.body.innerHTML = empty(
+    'circle-check',
+    'Aplicación cerrada',
+    'Para volver a abrirla, hacé doble clic en Clipoteca.exe.',
+  )
+}
+document.addEventListener('click', async (ev) => {
+  closeMenus(ev.target.closest('details'))
+  const btn = ev.target.closest('button')
+  if (!btn) return
+  const d = btn.dataset
+  if (d.only) {
+    applyTypes(tipos.filter((t) => t !== d.only))
+    $('#tipo').open = false
+    return
+  }
+  if (d.pick) {
+    if (selected.has(d.pick)) selected.delete(d.pick)
+    else if (selected.size < 500) selected.add(d.pick)
+    else notify('Podés seleccionar hasta 500 elementos a la vez.')
+    updateSelection()
+    return
+  }
+  if (d.org) return chooseAction(btn)
+  if (d.material || d.production) return api('carpeta', { id: d.material, produccion: !!d.production })
+  if (btn.classList.contains('close')) btn.closest('dialog').close()
+  if (d.id) await detail(d.id)
+  if (d.tab) tab(d.tab)
+  if (d.task) {
+    await api(d.task, { id: d.key })
+    await poll(true)
+  }
+  if (d.zoom) {
+    $('#zoom img').src = '/imagen/' + d.zoom
+    $('#zoom img').className = ''
+    $('#zoom').showModal()
+  }
+  if (d.next) {
+    position += Number(d.next)
+    await pairs()
+  }
+  if (d.act) {
+    const r = await api(d.act)
+    if (d.act === 'limpiar')
+      notify(
+        r.limpiezaPendiente
+          ? 'Hay archivos en uso. Cerrá las aplicaciones que los usan y volvé a intentar.'
+          : 'Temporales retirados · ' + r.total,
+      )
+    if (d.act === 'importar') notify('Referencias encoladas · ' + r.total)
+    if (d.act === 'sincronizar') notify('Carpetas sincronizadas')
+    if (d.act === 'fuentes') notify('Ubicación de los proyectos y las referencias locales')
+    if (view === 'configuracion') await config(false)
+    poll(true)
+  }
+  if (d.edge) {
+    await api('sesion', { accion: d.edge })
+    await config(false)
+    notify(d.edge === 'olvidar' ? 'Cookies borradas' : 'Sesión actualizada')
+  }
+  if (d.project || d.folder) {
+    btn.disabled = true
+    try {
+      if (d.project) notify('Abriendo HyperFrames…')
+      await api('proyecto', { id: d.project || d.folder, carpeta: !!d.folder })
+    } finally {
+      btn.disabled = false
+    }
+  }
+})
+$('#zoom img').onclick = (e) => e.target.classList.toggle('natural')
+for (const dlg of document.querySelectorAll('dialog')) {
+  dlg.onclose = () => {
+    if (dlg.id === 'deletion') pendingDelete = []
+    if (dlg.contains($('#toast'))) document.body.append($('#toast'))
+  }
+  dlg.onclick = (e) => {
+    if (e.target === dlg) dlg.close()
+  }
+}
+async function route() {
+  const [name, folder] = location.hash.slice(1).split('/')
+  view = ['biblioteca', 'descargar', 'duplicados', 'configuracion'].includes(name) ? name : 'biblioteca'
+  ++version
+  closeMenus()
+  selecting = false
+  selected.clear()
+  if (view === 'biblioteca') {
+    const next =
+      folder === 'archivados' ? 'utilizados' : Object.hasOwn(names, folder) ? folder : defaultShelf
+    $('#estado').hidden = next !== 'proyectos'
+    if (shelf !== next) {
+      $('#buscar').value = ''
+      $('#estado').value = ''
+      limit = 36
+    }
+    shelf = next
+    readTypes()
+  }
+  for (const s of document.querySelectorAll('main section')) s.hidden = s.id !== view
+  for (const a of document.querySelectorAll('nav a'))
+    if (a.hash === '#' + view) a.setAttribute('aria-current', 'page')
+    else a.removeAttribute('aria-current')
+  window.scrollTo(0, 0)
+  if (view === 'configuracion') await config()
+  await poll(true)
+}
+window.onhashchange = route
+route()
+setInterval(() => {
+  if (!document.hidden || last?.ocupada) poll()
+}, 1800)

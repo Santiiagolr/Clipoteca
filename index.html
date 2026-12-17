@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="es-AR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Clipoteca</title>
+    <link rel="stylesheet" href="/estilo.css" />
+    <link rel="icon" href="/icon.svg" />
+    <script src="/ui.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap head">
+        <a class="brand" href="#biblioteca"><img src="/icon.svg" alt="" /><span>Clipoteca</span></a>
+        <nav aria-label="Principal">
+          <a href="#descargar"
+            ><img class="ico" src="/icons/arrow-down-to-line.svg" alt="" />Descargar <b id="nq"></b
+          ></a>
+          <a href="#biblioteca"><img class="ico" src="/icons/library.svg" alt="" />Biblioteca</a>
+          <a href="#duplicados"
+            ><img class="ico" src="/icons/columns-2.svg" alt="" />Duplicados <b id="np"></b
+          ></a>
+          <a href="#configuracion"><img class="ico" src="/icons/settings.svg" alt="" />Configuración</a>
+        </nav>
+        <span class="online" id="status">Local</span>
+      </div>
+    </header>
+    <main class="wrap">
+      <section id="biblioteca" hidden>
+        <div class="heading">
+          <h1>Biblioteca</h1>
+          <a class="btn primary" href="#descargar"
+            ><img class="ico" src="/icons/plus.svg" alt="" />Agregar enlaces</a
+          >
+        </div>
+        <div class="shelves">
+          <div class="folders" role="group" aria-label="Carpetas de la biblioteca">
+            <a href="#biblioteca/produccion" data-shelf="produccion"
+              ><img class="ico" src="/icons/clapperboard.svg" alt="" />Por utilizar <span></span
+            ></a>
+            <a href="#biblioteca/utilizados" data-shelf="utilizados"
+              ><img class="ico" src="/icons/check.svg" alt="" />Utilizados <span></span
+            ></a>
+            <a href="#biblioteca/proyectos" data-shelf="proyectos"
+              ><img class="ico" src="/icons/folder.svg" alt="" />Mis proyectos <span></span
+            ></a>
+            <a href="#biblioteca/referencias" data-shelf="referencias"
+              ><img class="ico" src="/icons/images.svg" alt="" />Referencias <span></span
+            ></a>
+          </div>
+          <button class="plain" id="select" aria-pressed="false">
+            <img class="ico" src="/icons/square-check.svg" alt="" />Seleccionar
+          </button>
+        </div>
+        <div class="filters">
+          <label class="search"
+            ><img class="ico" src="/icons/search.svg" alt="" /><input
+              id="buscar"
+              type="search"
+              placeholder="Buscar por tema, cuenta o texto…"
+              aria-label="Buscar referencias"
+          /></label>
+          <details id="tipo" class="dropdown">
+            <summary>
+              <img class="ico" src="/icons/list-filter.svg" alt="" /><span>Todos los tipos</span
+              ><img class="ico" src="/icons/chevron-down.svg" alt="" />
+            </summary>
+            <div class="popup" id="types">
+              <strong>Tipos visibles</strong>
+              <div id="typeChoices"></div>
+              <button class="plain" id="allTypes">Mostrar todos</button>
+            </div>
+          </details>
+          <select id="estado" aria-label="Estado" hidden>
+            <option value="">Todos los estados</option>
+            <option>Utilizado</option>
+            <option>Por utilizar</option>
+            <option>Referencia</option>
+          </select>
+        </div>
+        <div class="row" id="filtered" hidden>
+          <span id="total" role="status"></span><button class="plain" id="reset">Limpiar filtros</button>
+        </div>
+        <div id="selection" class="row" hidden>
+          <label class="tick"><input id="pickAll" type="checkbox" />Marcar visibles</label>
+          <span id="picked" role="status"></span>
+          <div id="bulk" class="row"></div>
+        </div>
+        <div class="row" id="productionNote" hidden>
+          <p>Las fichas marcadas como «Por utilizar» aparecen acá automáticamente.</p>
+          <button data-act="sincronizar">Sincronizar carpetas</button>
+          <button data-production="1">
+            <img class="ico" src="/icons/folder-open.svg" alt="" />Abrir Por utilizar
+          </button>
+        </div>
+        <div id="grid" class="grid"></div>
+        <div class="pager"><button id="more" hidden>Mostrar más</button></div>
+      </section>
+      <section id="descargar" hidden>
+        <div class="heading"><h1>Descargar</h1></div>
+        <div class="split">
+          <div class="panel">
+            <h2>Enlaces de Instagram</h2>
+            <p>
+              Pegá varios enlaces juntos. Se separan automáticamente, uno por línea. Revisá la lista y
+              procesá el lote.
+            </p>
+            <textarea
+              id="texto"
+              rows="7"
+              placeholder="https://www.instagram.com/p/…&#10;https://www.instagram.com/reel/…"
+              aria-label="Enlaces o mensajes de Instagram"
+            ></textarea>
+            <div class="row">
+              <button id="paste">
+                <img class="ico" src="/icons/clipboard-paste.svg" alt="" />Pegar del portapapeles</button
+              ><button class="plain" id="clear">Limpiar</button>
+            </div>
+            <div id="pre" aria-live="polite"></div>
+            <button id="start" class="primary full" disabled>
+              <img class="ico" src="/icons/download.svg" alt="" />Procesar lote
+            </button>
+          </div>
+          <div class="panel">
+            <div class="row">
+              <h2>Cola de procesamiento</h2>
+              <span id="progreso"></span>
+            </div>
+            <div id="queue"></div>
+          </div>
+        </div>
+        <div class="heading">
+          <h2>Últimas publicaciones</h2>
+          <a href="#biblioteca">Ver biblioteca</a>
+        </div>
+        <div class="grid" id="recent"></div>
+      </section>
+      <section id="duplicados" hidden>
+        <div class="heading">
+          <h1>Duplicados</h1>
+          <select id="revision" aria-label="Ver coincidencias">
+            <option value="">Para revisar</option>
+            <option value="si">Resueltas</option>
+          </select>
+        </div>
+        <div id="pares"></div>
+      </section>
+      <section id="configuracion" hidden>
+        <div class="heading"><h1>Configuración</h1></div>
+        <div class="split">
+          <form id="config" class="panel">
+            <h2>Biblioteca local</h2>
+            <label>Carpeta de almacenamiento<input name="carpeta" required /></label>
+            <p>Cambiar la carpeta abre otra biblioteca. La anterior se conserva en su ubicación.</p>
+            <h3>Mosaicos WebP</h3>
+            <div class="fields">
+              <label>Calidad (%)<input name="calidad" type="number" min="35" max="95" required /></label>
+              <label>Placa (px)<input name="ancho" type="number" min="240" max="900" required /></label>
+              <label
+                >Máximo (px)<input name="maximo" type="number" min="1280" max="4096" required
+              /></label>
+            </div>
+            <p>
+              Subimos la calidad para textos pequeños. Los cambios se aplican a las próximas descargas.
+            </p>
+            <h3>Voz y texto</h3>
+            <div class="fields">
+              <label
+                >Whisper Large V3 Turbo<select name="idioma">
+                  <option value="es">Español</option>
+                  <option value="auto">Automático</option>
+                  <option value="en">Inglés</option>
+                  <option value="pt">Portugués</option>
+                  <option value="ca">Catalán</option>
+                </select></label
+              >
+              <label
+                >Lectura de placas<select name="ocr">
+                  <option value="spa">Español</option>
+                  <option value="spa+eng">Español e inglés</option>
+                  <option value="eng">Inglés</option>
+                  <option value="cat">Catalán</option>
+                </select></label
+              >
+            </div>
+            <label class="tick"><input type="checkbox" name="gpu" />Usar la GPU para transcribir</label>
+            <label class="tick"
+              ><input type="checkbox" name="edge" />Reintentar con Edge si falla el acceso público</label
+            >
+            <button class="primary full">Guardar configuración</button>
+          </form>
+          <div class="stack">
+            <div class="panel">
+              <h2>Espacio utilizado</h2>
+              <div id="space"></div>
+              <div class="row">
+                <button data-act="carpeta">Abrir carpeta</button
+                ><button data-act="limpiar">Limpiar temporales</button>
+              </div>
+            </div>
+            <div class="panel">
+              <h2>Sesión de Instagram</h2>
+              <p id="edge"></p>
+              <div class="row">
+                <button data-edge="abrir">Abrir Edge</button
+                ><button data-edge="cerrar">Cerrar ventana</button
+                ><button class="plain" data-edge="olvidar">Borrar cookies</button>
+              </div>
+            </div>
+            <div class="panel">
+              <h2>Proyectos locales</h2>
+              <p>
+                Agregá tus proyectos de HyperFrames a Reels, el catálogo de Obsidian a Notas y el material
+                anterior a Referencias. Luego actualizá el índice.
+              </p>
+              <button data-act="fuentes">Abrir fuentes</button>
+              <button data-act="importar">Actualizar índice</button>
+              <button data-act="sincronizar">Sincronizar carpetas</button>
+            </div>
+            <button id="exit">Cerrar aplicación local</button>
+          </div>
+        </div>
+      </section>
+    </main>
+    <dialog id="detail" aria-label="Detalle de referencia"></dialog>
+    <dialog id="usage" aria-labelledby="usageTitle">
+      <h2 id="usageTitle">Marcar como Utilizado</h2>
+      <form>
+        <label
+          ><span id="usageLabel"></span
+          ><select id="usageProject" required></select
+        ></label>
+        <div class="row">
+          <button type="button" id="cancelUsage">Cancelar</button>
+          <button type="submit" class="primary">Marcar como Utilizado</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="deletion" aria-labelledby="deleteTitle" aria-describedby="deleteInfo">
+      <h2 id="deleteTitle"></h2>
+      <ul id="deleteList"></ul>
+      <p id="deleteInfo">
+        Se eliminarán de la biblioteca la ficha, el mosaico, los textos y las coincidencias de cada
+        elemento. Los originales y los proyectos de HyperFrames se conservarán.
+      </p>
+      <p><strong>Esta acción no se puede deshacer.</strong></p>
+      <div class="row">
+        <button type="button" id="cancelDelete" autofocus>Cancelar</button>
+        <button type="button" id="confirmDelete" class="danger">Eliminar</button>
+      </div>
+    </dialog>
+    <dialog id="zoom" aria-label="Mosaico ampliado">
+      <button class="close" aria-label="Cerrar ampliación">×</button><img alt="Mosaico completo" />
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>

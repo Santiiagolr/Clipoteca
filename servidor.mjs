@@ -1,0 +1,388 @@
+import { ruta, imagen, subtitulo } from './carpetas.mjs'
+import http from 'node:http'
+import fs from 'node:fs'
+import path from 'node:path'
+import { spawn } from 'node:child_process'
+import { app, base, root, modelos, atomic, check, json, allFiles, run, read } from './util.mjs'
+import { Biblioteca, defaults } from './biblioteca.mjs'
+import { accesoProyecto, proyectos } from './catalogo.mjs'
+import { sesion, acceso, instagram } from './instagram.mjs'
+import { randomUUID } from 'node:crypto'
+
+const port = Number(process.env.CLIPOTECA_PORT || 47941)
+process.on('uncaughtExceptionMonitor', (err) =>
+  fs.writeFileSync(path.join(base, 'ultimo-error.log'), new Date().toISOString() + ' ' + err.stack),
+)
+const host = '127.0.0.1:' + port,
+  url = 'http://' + host
+fs.mkdirSync(base, { recursive: true })
+const config = path.join(base, 'preferencias.json')
+const settings = {
+  ...defaults,
+  ...(fs.existsSync(config) ? json(config) : {}),
+}
+let lib
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
+  '.srt': 'application/x-subrip',
+}
+const files = new Map([
+  ['/', path.join(app, 'index.html')],
+  ['/ui.js', path.join(app, 'ui.js')],
+  ['/estilo.css', path.join(app, 'estilo.css')],
+  ['/icon.svg', path.join(app, 'icon.svg')],
+])
+for (const name of ['inter', 'playfair-display'])
+  files.set(
+    '/' + name + '.woff2',
+    path.join(
+      app,
+      'node_modules',
+      '@fontsource-variable',
+      name,
+      'files',
+      name + '-latin-wght-normal.woff2',
+    ),
+  )
+function abrir(dest) {
+  const child = spawn('explorer.exe', [dest], { windowsHide: true, detached: true, stdio: 'ignore' })
+  child.unref()
+}
+function validar(body) {
+  const cfg = { ...settings }
+  for (const [key, min, max] of [
+    ['calidad', 35, 95],
+    ['ancho', 240, 900],
+    ['maximo', 1280, 4096],
+  ]) {
+    check(
+      Number.isInteger(body[key]) && body[key] >= min && body[key] <= max,
+      'Revisá el valor de ' + key + '.',
+    )
+    cfg[key] = body[key]
+  }
+  check(
+    ['es', 'auto', 'en', 'pt', 'ca'].includes(body.idioma) &&
+      ['spa', 'spa+eng', 'eng', 'cat'].includes(body.ocr),
+    'Idioma no disponible.',
+  )
+  check(
+    typeof body.carpeta === 'string' &&
+      /^[a-z]:[\\/]/i.test(body.carpeta) &&
+      !body.carpeta.slice(2).includes(':'),
+    'Elegí una carpeta local con la ruta completa.',
+  )
+  const carpeta = path.resolve(body.carpeta)
+  check(carpeta.length > 3, 'Elegí una subcarpeta.')
+  return { ...cfg, carpeta, idioma: body.idioma, ocr: body.ocr, gpu: !!body.gpu, edge: !!body.edge }
+}
+// El video de consulta dura como máximo una sesión de revisión, fuera de la carpeta de la ficha.
+const videos = new Map()
+function quitarVideo(id) {
+  const entrada = videos.get(id)
+  if (!entrada) return
+  if (fs.existsSync(entrada.tmp)) entrada.biblioteca.borrar(entrada.tmp)
+  clearTimeout(entrada.timer)
+  videos.delete(id)
+}
+let consultando = false
+async function api(name, b) {
+  switch (name) {
+    case 'inicio':
+      return {
+        cola: lib.queue(),
+        lote: b.lote?.length ? lib.queue(b.lote) : [],
+        ocupada: !!lib.running || consultando,
+        fallo: lib.errorCarpetas || lib.fallo,
+        revision: lib.get('SELECT total_changes() n').n,
+        pares: lib.cantidadPares(),
+        total: lib.get('SELECT count(*) n FROM refs WHERE datos IS NOT NULL').n,
+      }
+    case 'previa':
+      return lib.links(b.texto)
+    case 'agregar':
+      if (!prueba && !lib.running) lib.importar()
+      return lib.links(b.texto, true)
+    case 'cancelar':
+      lib.cancelar(b.id)
+      break
+    case 'reintentar':
+      lib.retry(b.id)
+      break
+    case 'retirar':
+      lib.retirar(b.id)
+      break
+    case 'lista':
+      return lib.lista(b)
+    case 'organizar': {
+      const result = lib.organizar(b.accion, b.fichas, b.confirmar, b)
+      if (b.accion !== 'producir') for (const { id } of b.fichas) quitarVideo(id)
+      return result
+    }
+    case 'detalle':
+      return { ...lib.detail(b.id), proyectos: proyectos().map((p) => p.proyecto) }
+    case 'estado':
+      lib.estado(b.id, b.estado, b.proyecto, b.versionFicha)
+      quitarVideo(b.id)
+      break
+    case 'reservar': {
+      check(
+        !lib.running && lib.dir === b.dir && Array.isArray(b.ids) && b.ids.length <= 100,
+        'Esperá a que termine la cola y comprobá la carpeta de trabajo.',
+      )
+      lib.organizar(
+        'producir',
+        b.ids.map((id) => lib.detail(id)),
+      )
+      break
+    }
+    case 'limpiar-video':
+      check(lib.dir === b.dir, 'Biblioteca incorrecta.')
+      quitarVideo(b.id)
+      break
+    case 'video': {
+      check(
+        lib.dir === b.dir && !lib.running && !consultando,
+        'Esperá a que termine la descarga y comprobá la biblioteca.',
+      )
+      const registro = lib.detail(b.id)
+      check(
+        registro.reservada && registro.origen === 'Instagram' && registro.tipo === 'Reel',
+        'Seleccioná un reel de Instagram en producción.',
+      )
+      quitarVideo(b.id)
+      const tmp = path.join(lib.temp, 'clipoteca-' + randomUUID())
+      fs.mkdirSync(tmp)
+      consultando = true
+      try {
+        fs.writeFileSync(path.join(tmp, '.clipoteca'), '1')
+        const result = await instagram(
+          registro,
+          tmp,
+          lib.settings,
+          new AbortController().signal,
+          () => {},
+        )
+        const video = result.media.find((x) => x.video)?.video
+        check(
+          video && fs.statSync(video).size && lib.detail(b.id).reservada,
+          'No se pudo obtener el reel en producción.',
+        )
+        const timer = setTimeout(() => {
+          try {
+            quitarVideo(b.id)
+          } catch {}
+        }, 30 * 60000)
+        videos.set(b.id, { tmp, timer, biblioteca: lib })
+        return { ok: true, id: b.id, video, temporalMinutos: 30 }
+      } catch (err) {
+        lib.borrar(tmp)
+        throw err
+      } finally {
+        consultando = false
+      }
+    }
+    case 'finalizar': {
+      const actual = lib.detail(b.id)
+      check(
+        lib.dir === b.dir && actual.reservada && !actual.tarea && !actual.archivada && !actual.propia,
+        'La ficha no está en producción en esta biblioteca.',
+      )
+      const p = proyectos().find((x) => x.proyecto === b.proyecto)
+      check(p?.ficha, 'Verificá el editable de HyperFrames y su ficha en Reels y versiones.')
+      const { directorio } = accesoProyecto(p.proyecto)
+      lib.estado(b.id, 'Utilizado', p.proyecto)
+      quitarVideo(b.id)
+      return {
+        ok: true,
+        id: b.id,
+        estado: 'Utilizado',
+        proyecto: p.proyecto,
+        directorio,
+        carpeta: ruta(lib.dir, lib.detail(b.id).carpeta),
+      }
+    }
+    case 'pares':
+      return lib.pares(b.resueltos)
+    case 'resolver':
+      lib.resolver(b.a, b.b, b.decision)
+      break
+    case 'sincronizar':
+      check(!lib.running, 'Esperá a que finalice la cola.')
+      lib.sincronizar()
+      check(!lib.errorCarpetas, lib.errorCarpetas)
+      break
+    case 'importar':
+      return { total: lib.importar() }
+    case 'limpiar':
+      check(!consultando, 'Hay un video en descarga.')
+      return { total: lib.limpiar(), limpiezaPendiente: lib.pendientesLimpieza }
+    case 'sesion':
+      check(!lib.running, 'Esperá a que termine la cola para gestionar la sesión.')
+      return sesion(b.accion)
+    case 'config':
+      return {
+        ajustes: lib.settings,
+        espacio: lib.espacio(),
+        acceso: acceso(),
+        modelos: allFiles(modelos)
+          .filter((f) => /\.(bin|traineddata)$/.test(f))
+          .reduce((n, f) => n + fs.statSync(path.join(modelos, f)).size, 0),
+      }
+    case 'guardar': {
+      check(!lib.running && !consultando, 'Esperá a que termine la cola para cambiar los ajustes.')
+      const cfg = validar(b)
+      if (cfg.carpeta.toLowerCase() !== lib.dir.toLowerCase()) {
+        for (const id of videos.keys()) quitarVideo(id)
+        const next = new Biblioteca(cfg)
+        atomic(config, JSON.stringify(cfg))
+        lib.db.close()
+        lib = next
+        lib.importar()
+      } else {
+        atomic(config, JSON.stringify(cfg))
+        lib.settings = cfg
+      }
+      break
+    }
+    case 'fuentes':
+      for (const folder of ['Reels', 'Notas', 'Referencias'])
+        fs.mkdirSync(path.join(root(), folder), { recursive: true })
+      abrir(root())
+      break
+    case 'carpeta':
+      abrir(
+        b.id
+          ? ruta(lib.dir, lib.detail(b.id).carpeta)
+          : b.produccion
+            ? path.join(lib.dir, 'Por utilizar')
+            : lib.dir,
+      )
+      break
+    case 'proyecto': {
+      const p = lib.detail(b.id).proyecto
+      check(p && proyectos().some((t) => t.proyecto === p), 'El proyecto ya no está disponible.')
+      const { directorio, acceso } = accesoProyecto(p)
+      if (b.carpeta) {
+        abrir(acceso)
+        break
+      }
+      const cli = path.join(app, 'node_modules', 'hyperframes', 'bin', 'hyperframes.mjs')
+      check(fs.existsSync(cli), 'No se encontró HyperFrames. Podés abrir la carpeta del proyecto.')
+      const { out, err } = await run(
+        process.execPath,
+        [cli, 'preview', '--background', '--no-open', '--no-proxy'],
+        directorio,
+        undefined,
+        80000,
+      )
+      const link = (out + ' ' + err).match(
+        /http:\/\/(?:localhost|127\.0\.0\.1):\d+(?:\/[^\s\x1b]*)?/,
+      )?.[0]
+      check(link, 'No se pudo abrir HyperFrames. Probá con la carpeta del proyecto.')
+      abrir(link)
+      return { link }
+    }
+    case 'cerrar':
+      check(
+        !lib.running && !consultando,
+        'La cola sigue activa. Cancelá los elementos o esperá a que termine.',
+      )
+      for (const id of videos.keys()) quitarVideo(id)
+      await sesion('cerrar')
+      setTimeout(
+        () =>
+          server.close(() => {
+            lib.db.close()
+            process.exit()
+          }),
+        150,
+      )
+      break
+    default:
+      throw Error('Acción desconocida.')
+  }
+  return { ok: true }
+}
+const server = http.createServer(async (req, res) => {
+  const send = (status, obj) => {
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
+    res.end(JSON.stringify(obj))
+  }
+  res.setHeader('Cache-Control', 'no-store')
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'",
+  )
+  res.setHeader('Referrer-Policy', 'no-referrer')
+  try {
+    check(
+      req.headers.host === host && (!req.headers.origin || req.headers.origin === url),
+      'Origen inválido.',
+    )
+    const route = new URL(req.url, url).pathname
+    if (req.method === 'GET') {
+      if (route === '/salud') return send(200, { app: 'clipoteca', version: 1 })
+      let file = files.get(route)
+      const media = route.match(/^\/(imagen|srt)\/([\w-]+)$/)
+      if (media) {
+        const r = lib.get(
+          "SELECT json_extract(datos,'$.carpeta') carpeta FROM refs WHERE id=? AND datos IS NOT NULL",
+          media[2],
+        )
+        if (r?.carpeta) file = ruta(lib.dir, r.carpeta, media[1] === 'imagen' ? imagen : subtitulo)
+      }
+      const icon = route.match(/^\/icons\/([a-z0-9-]+)\.svg$/)
+      if (icon) file = path.join(app, 'node_modules', 'lucide-static', 'icons', icon[1] + '.svg')
+      if (!file || !fs.existsSync(file)) return send(404, { error: 'Archivo no encontrado.' })
+      res.setHeader('Content-Type', MIME[path.extname(file)])
+      fs.createReadStream(file)
+        .on('error', () => res.destroy())
+        .pipe(res)
+      return
+    }
+    check(
+      req.method === 'POST' &&
+        route.startsWith('/api/') &&
+        req.headers['content-type'] === 'application/json' &&
+        req.headers['x-clipoteca'] === 'local',
+      'Petición inválida.',
+    )
+    let body = ''
+    req.setEncoding('utf8')
+    for await (const part of req) {
+      body += part
+      check(body.length < 200000, 'El mensaje es demasiado largo.')
+    }
+    send(200, await api(route.slice(5), JSON.parse(body)))
+  } catch (e) {
+    send(400, { error: e.message })
+  }
+})
+if (process.send) process.on('disconnect', () => process.exit(0))
+server.on('error', async (e) => {
+  if (e.code === 'EADDRINUSE') {
+    try {
+      const info = await (await fetch(url + '/salud', { signal: AbortSignal.timeout(4000) })).json()
+      if (info.app === 'clipoteca') {
+        if (process.send) throw Error('Ya hay un servicio en el puerto de Clipoteca.')
+        if (!process.env.CLIPOTECA_NO_OPEN) abrir(url)
+        return
+      }
+    } catch {}
+  }
+  console.error(e)
+  process.exit(1)
+})
+server.listen(port, '127.0.0.1', () => {
+  lib = new Biblioteca(settings)
+  lib.importar()
+  if (process.send) process.send({ url })
+  else if (!process.env.CLIPOTECA_NO_OPEN) abrir(url)
+})
