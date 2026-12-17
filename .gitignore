@@ -24,6 +24,8 @@
 !/test.mjs
 !/preparar.mjs
 !/build.mjs
+!/installer.mjs
+!/clipoteca.iss
 
 # Nunca distribuir perfiles, credenciales, bibliotecas o artefactos.
 .env*

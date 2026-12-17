@@ -17,10 +17,12 @@ const host = '127.0.0.1:' + port,
   url = 'http://' + host
 fs.mkdirSync(base, { recursive: true })
 const config = path.join(base, 'preferencias.json')
+const cuda = fs.existsSync(path.join(modelos, 'Release', 'ggml-cuda.dll'))
 const settings = {
   ...defaults,
   ...(fs.existsSync(config) ? json(config) : {}),
 }
+if (!cuda) settings.gpu = false
 let lib
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -79,7 +81,14 @@ function validar(body) {
   )
   const carpeta = path.resolve(body.carpeta)
   check(carpeta.length > 3, 'Elegí una subcarpeta.')
-  return { ...cfg, carpeta, idioma: body.idioma, ocr: body.ocr, gpu: !!body.gpu, edge: !!body.edge }
+  return {
+    ...cfg,
+    carpeta,
+    idioma: body.idioma,
+    ocr: body.ocr,
+    gpu: cuda && !!body.gpu,
+    edge: !!body.edge,
+  }
 }
 // El video de consulta dura como máximo una sesión de revisión, fuera de la carpeta de la ficha.
 const videos = new Map()
@@ -227,6 +236,7 @@ async function api(name, b) {
       return sesion(b.accion)
     case 'config':
       return {
+        cuda,
         ajustes: lib.settings,
         espacio: lib.espacio(),
         acceso: acceso(),

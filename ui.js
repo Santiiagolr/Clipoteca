@@ -732,7 +732,9 @@ $('#revision').onchange = () => {
   pairs()
 }
 async function config(reset = true) {
-  const { ajustes, espacio, modelos, acceso } = await api('config')
+  const { ajustes, espacio, modelos, acceso, cuda } = await api('config')
+  $('#config [name=gpu]').disabled = !cuda
+  $('#gpuInfo').hidden = cuda
   if (carpetaActiva && carpetaActiva !== ajustes.carpeta) {
     lote = []
     registradas.clear()

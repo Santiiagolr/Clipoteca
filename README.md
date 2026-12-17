@@ -2,9 +2,18 @@
 
 Biblioteca de publicaciones de Instagram para Windows x64. Guarda un mosaico WebP por publicación, texto de las placas, descripciones, transcripción y subtítulos cuando corresponde. Compara enlaces, huellas visuales y texto para detectar repeticiones. El procesamiento de medios y la base SQLite son locales.
 
-## Abrir la aplicación
+## Instalar en Windows
 
-Si recibiste el ZIP, extraé la carpeta completa en una ruta corta de Windows y abrí **Clipoteca.exe**. Conservá los archivos de soporte junto al ejecutable. La aplicación tiene ventana propia y arranca en **Por utilizar**. El paquete ocupa aproximadamente 3,8 GB descomprimido e incluye el modelo de voz. La compilación local carece de firma comercial.
+1. Iniciá sesión con acceso al repositorio privado y descargá **Clipoteca-Setup-1.0.1-x64.exe** desde [Releases](../../releases/latest). Es el único archivo necesario. Los ZIP de código fuente son para desarrollo.
+2. En Windows 10 u 11 de 64 bits, cerrá Clipoteca y hacé doble clic en el instalador. La instalación normal incluye el modelo Whisper Large V3 Turbo y usa la CPU. Reservá al menos 3 GB libres además del instalador. Si falta Microsoft Visual C++ x64, el asistente necesita Internet y puede solicitar permiso de administrador para ese componente.
+3. Si tenés una GPU NVIDIA compatible, podés elegir **Agregar aceleración NVIDIA CUDA 12.4**. Descarga aproximadamente 736 MB y requiere espacio adicional para descomprimirlos. Con esta opción conviene disponer de 6 GB libres. Después de instalar, activala en **Configuración**.
+4. Abrí **Clipoteca** desde Inicio. El asistente ofrece un acceso al escritorio cuando no existe uno del mismo nombre. La aplicación se abre en **Por utilizar** y no requiere instalar Node.js ni usar la terminal.
+
+El instalador no cuenta con firma comercial. Para comprobar la integridad de la descarga usá `Get-FileHash .\Clipoteca-Setup-1.0.1-x64.exe` en PowerShell y compará el valor con el archivo `.sha256` de la versión.
+
+Para actualizar, cambiar de CPU a CUDA o reparar, volvé a ejecutar el asistente. Para quitar el programa usá **Configuración de Windows → Aplicaciones → Clipoteca → Desinstalar**. Se conservan la biblioteca, las preferencias y el perfil de Edge. Si vas a dejar de usar la computadora, cerrá la sesión de Instagram y borrá las cookies en Clipoteca antes de desinstalar.
+
+## Usar la aplicación
 
 1. En **Descargar**, pegá enlaces o un mensaje. Revisá los elementos detectados y pulsá **Procesar lote**. Dos apariciones del mismo código generan una sola descarga.
 2. En **Biblioteca**, abrí el mosaico o usá **⋯** para cambiar el estado. **Por utilizar** reúne las pendientes, **Utilizados** exige un proyecto asociado, **Mis proyectos** agrupa tus piezas y **Referencias** conserva material para consulta. En **Duplicados** revisá las coincidencias antes de producir.
@@ -29,10 +38,12 @@ En Windows x64 usá Node.js 24 con npm, curl.exe y tar.exe. Hace falta conexión
 
 ```console
 npm ci
-npm run build
+npm run installer
 ```
 
-La salida está en `dist/Clipoteca-win32-x64/Clipoteca.exe`. Para distribuir, comprimí esa carpeta completa. Los binarios, modelos, datos y perfiles quedan fuera del repositorio. La compilación toma una lista explícita de fuentes, instala las dependencias de ejecución en una carpeta temporal y comprueba las descargas multimedia con SHA-256. Cada compilación reemplaza la salida anterior.
+El comando genera el instalador y su archivo SHA-256 en `dist/`. Descarga el compilador portátil de [Inno Setup](https://jrsoftware.org/isinfo.php) desde NuGet y comprueba su huella. La compilación usa una lista explícita de fuentes y una carpeta de trabajo aislada. El asistente verifica con SHA-256 las descargas opcionales antes de instalarlas. Para distribuir, publicá el ejecutable y su huella como adjuntos de una versión privada en GitHub.
+
+Para generar la edición portátil con soporte para CUDA, usá `npm run build`. El ejecutable se encuentra en `dist/Clipoteca-win32-x64/Clipoteca.exe`. Esa edición requiere conservar su carpeta completa. Cada compilación reemplaza la salida anterior de la misma edición. Los binarios, modelos, datos y perfiles quedan fuera del historial de Git.
 
 Para desarrollar y probar en una carpeta de datos aislada se admite la variable `CLIPOTECA_HOME`. Para cambiar el puerto se admite `CLIPOTECA_PORT`. Prepará los recursos de desarrollo y ejecutá las pruebas con
 

@@ -45,15 +45,22 @@ const files = [
     'whisper.zip',
   ),
 ]
-async function hash(file) {
+export const cuda = files.find((f) => f.file === 'whisper.zip')
+const cpu = desde(
+  'https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip',
+  'ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b',
+  'whisper-cpu.zip',
+)
+export async function hash(file) {
   const digest = createHash('sha256')
   for await (const part of fs.createReadStream(file)) digest.update(part)
   return digest.digest('hex')
 }
-export async function preparar(out) {
+export async function preparar(out, soloCPU = false) {
   fs.mkdirSync(cache, { recursive: true })
   fs.mkdirSync(out, { recursive: true })
-  for (const { file, url, sha } of files) {
+  for (const recurso of files) {
+    const { file, url, sha } = soloCPU && recurso === cuda ? cpu : recurso
     const src = path.join(cache, file)
     if (!fs.existsSync(src)) {
       console.log('Descargando', file)
@@ -91,7 +98,7 @@ export async function preparar(out) {
         '*/bin/ffprobe.exe',
       ])
       execFileSync('tar.exe', ['-xf', src, '-C', out, '--strip-components', '1', '*/LICENSE'])
-    } else if (file === 'whisper.zip') {
+    } else if (recurso === cuda) {
       execFileSync('tar.exe', ['-xf', src, '-C', out, 'Release/whisper-cli.exe', 'Release/*.dll'])
     } else fs.copyFileSync(src, path.join(out, file))
   }
@@ -99,5 +106,5 @@ export async function preparar(out) {
     if (!fs.existsSync(path.join(out, name))) throw Error('Falta ' + name)
   }
 }
-if (fileURLToPath(import.meta.url) === path.resolve(process.argv[1]))
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]))
   await preparar(path.join(home, 'vendor'))

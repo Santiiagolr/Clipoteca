@@ -9,6 +9,8 @@ const home = import.meta.dirname
 const pkg = JSON.parse(fs.readFileSync(path.join(home, 'package.json'), 'utf8'))
 if (process.platform !== 'win32' || process.arch !== 'x64') throw Error('Compilá en Windows x64.')
 const cache = path.join(home, '.cache')
+const installer = process.argv.includes('--installer')
+const output = installer ? path.join(cache, 'setup') : path.join(home, 'dist')
 fs.mkdirSync(cache, { recursive: true })
 const stage = fs.mkdtempSync(path.join(cache, 'build-'))
 const source = path.join(stage, 'app')
@@ -71,7 +73,7 @@ try {
     dir: source,
     tmpdir: stage,
     name: 'Clipoteca',
-    out: path.join(home, 'dist'),
+    out: output,
     platform: 'win32',
     arch: 'x64',
     icon,
@@ -85,7 +87,8 @@ try {
       FileDescription: pkg.description,
     },
   })
-  await preparar(path.join(out, 'resources', 'app', 'vendor'))
+  await preparar(path.join(out, 'resources', 'app', 'vendor'), installer)
+  if (installer) fs.copyFileSync(icon, path.join(output, 'Clipoteca.ico'))
   console.log('Listo', path.join(out, 'Clipoteca.exe'))
 } finally {
   if (path.dirname(stage) === cache && path.basename(stage).startsWith('build-'))
