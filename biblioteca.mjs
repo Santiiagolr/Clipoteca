@@ -8,6 +8,9 @@ import { comparar } from './similitud.mjs'
 import { historicos, proyectos, historiasLocales } from './catalogo.mjs'
 import { Lote } from './lote.mjs'
 
+// La posición cambia solo al encolar. El progreso, las ediciones y la recuperación la conservan.
+const siguienteTurno = '(SELECT COALESCE(MAX(turno), 0) + 1 FROM refs)'
+
 export const defaults = {
   carpeta: originales,
   ancho: 480,
@@ -134,6 +137,11 @@ export class Biblioteca {
         this.db.exec(`INSERT INTO enlaces_post(post,tipo,ruta) SELECT post,tipo,ruta FROM enlaces_post_anterior;
           DROP TABLE enlaces_post_anterior;`)
       const columns = this.all('PRAGMA table_info(refs)').map((c) => c.name)
+      if (!columns.includes('turno')) {
+        this.db.exec(`ALTER TABLE refs ADD COLUMN turno INTEGER;
+          UPDATE refs SET turno=rowid;
+          CREATE INDEX orden_cola ON refs(turno);`)
+      }
       if (!columns.includes('archivada'))
         this.db.exec('ALTER TABLE refs ADD COLUMN archivada INTEGER NOT NULL DEFAULT 0')
       if (!columns.includes('propia')) {
@@ -286,7 +294,8 @@ export class Biblioteca {
     )
       stem += '-' + randomUUID().slice(0, 8)
     return this.run(
-      "INSERT OR IGNORE INTO refs(id,archivo,entrada,estado,tarea,progreso,paso,creada,actualizada,propia) VALUES(?,?,?,'Por utilizar','Pendiente',0,'En cola',?,?,?)",
+      `INSERT OR IGNORE INTO refs(id,archivo,entrada,estado,tarea,progreso,paso,creada,actualizada,propia,turno)
+       VALUES(?,?,?,'Por utilizar','Pendiente',0,'En cola',?,?,?,${siguienteTurno})`,
       ref.id,
       stem,
       asJson(ref),
@@ -322,7 +331,7 @@ export class Biblioteca {
       }
       if (ref.firma && ref.firma !== parse(row.entrada).firma && row.tarea !== 'Procesando') {
         this.run(
-          "UPDATE refs SET entrada=?,tarea='Pendiente',paso='Actualizando catálogo',progreso=0 WHERE id=?",
+          `UPDATE refs SET entrada=?,tarea='Pendiente',paso='Actualizando catálogo',progreso=0,turno=${siguienteTurno} WHERE id=?`,
           asJson(ref),
           ref.id,
         )
@@ -353,9 +362,14 @@ export class Biblioteca {
         asJson(ids),
       )
     }
+    // Conservar el historial limitado sin ocultar trabajos activos si hay más de 500 envíos.
     return this.all(`SELECT ${columnas} FROM refs r
-      WHERE tarea IS NOT NULL OR (archivada=0 AND propia=0 AND json_extract(entrada,'$.origen')='Instagram')
-      ORDER BY CASE tarea WHEN 'Procesando' THEN 0 WHEN 'Pendiente' THEN 1 WHEN 'Error' THEN 2 ELSE 3 END,actualizada DESC LIMIT 500`)
+      WHERE r.tarea IN ('Pendiente','Procesando') OR r.rowid IN (
+        SELECT rowid FROM refs
+        WHERE tarea IS NOT NULL OR (archivada=0 AND propia=0 AND json_extract(entrada,'$.origen')='Instagram')
+        ORDER BY turno DESC LIMIT 500
+      )
+      ORDER BY r.turno DESC`)
   }
   cancelar(id) {
     if (this.activo?.id === id) this.activo.controller.abort()
@@ -381,7 +395,7 @@ export class Biblioteca {
   retry(id) {
     check(
       this.run(
-        "UPDATE refs SET tarea='Pendiente',paso='En cola',progreso=0,actualizada=? WHERE id=? AND tarea='Error'",
+        `UPDATE refs SET tarea='Pendiente',paso='En cola',progreso=0,actualizada=?,turno=${siguienteTurno} WHERE id=? AND tarea='Error'`,
         now(),
         id,
       ).changes,
@@ -409,7 +423,7 @@ export class Biblioteca {
       const lote = new Lote()
       try {
         let row
-        while ((row = this.get("SELECT * FROM refs WHERE tarea='Pendiente' ORDER BY rowid LIMIT 1")))
+        while ((row = this.get("SELECT * FROM refs WHERE tarea='Pendiente' ORDER BY turno ASC LIMIT 1")))
           await this.work(row, lote)
       } finally {
         await lote.cerrar()

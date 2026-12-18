@@ -1017,27 +1017,6 @@ dialog {
 #queue [data-status='Error'] span {
   color: var(--error);
 }
-.batchHeading {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 6px;
-  background: var(--paper);
-  padding: 10px 12px;
-  font-size: 0.86rem;
-  border-radius: 8px;
-}
-.batchHeading span {
-  color: var(--muted);
-  font-size: 0.8rem;
-}
-.line + .batchHeading {
-  margin-top: 14px;
-}
-.batchHeading + .line {
-  border-top: 0;
-}
 #queue,
 #pre {
   max-height: 430px;

@@ -576,7 +576,6 @@ async function organize(accion, rows, proyecto) {
     pendingDelete = []
   }
 }
-let lote = []
 let registradas = new Set()
 let carpetaActiva
 const plural = (n, txt) => n + ' ' + txt + (n === 1 ? '' : 's')
@@ -696,7 +695,6 @@ $('#start').onclick = async () => {
   const texto = $('#texto').value
   try {
     const { items, fallidos } = await api('agregar', { texto })
-    lote = items.map((r) => r.id)
     registradas = new Set(
       items
         .filter((r) => r.existente && !active({ estado: r.existente }) && r.existente !== 'Error')
@@ -743,23 +741,9 @@ function queueRow(r) {
     <div class="queueActions">${remove}${action}</div></div>`
 }
 function queue(s) {
-  const group = s.lote || []
-  const ids = new Set(group.map((r) => r.id))
-  const rest = s.cola.filter((r) => !ids.has(r.id))
-  const waiting = group.filter(active).length
-  const errors = group.filter((r) => r.estado === 'Error').length
-  const summary = [
-    plural(group.length - waiting - errors, 'lista'),
-    waiting + ' en curso',
-    errors + ' con error',
-  ]
-  $('#progreso').textContent = waiting + rest.filter(active).length + ' en curso'
+  $('#progreso').textContent = s.pendientes + ' en curso'
   $('#queue').innerHTML =
-    (group.length
-      ? `<div class="batchHeading"><strong>Último lote</strong><span>${summary.join(' · ')}</span></div>` +
-        group.map(queueRow).join('') +
-        (rest.length ? '<div class="batchHeading"><strong>Otras descargas</strong></div>' : '')
-      : '') + rest.map(queueRow).join('') ||
+    s.cola.map(queueRow).join('') ||
     empty('inbox', 'La cola está vacía', 'Acá vas a ver el avance de cada publicación.')
 }
 async function poll(force = false) {
@@ -767,7 +751,7 @@ async function poll(force = false) {
   const status = $('#status')
   let s
   try {
-    s = await api('inicio', view === 'descargar' ? { lote } : { resumen: true })
+    s = await api('inicio', view === 'descargar' ? {} : { resumen: true })
     if (view === 'descargar' && !s.cola) return
   } catch {
     status.textContent = 'Sin conexión'
@@ -789,12 +773,7 @@ async function poll(force = false) {
     last.pares !== s.pares ||
     (!s.ocupada && last.revision !== s.revision)
   if (view === 'descargar') {
-    if (
-      change ||
-      JSON.stringify(last.cola) !== JSON.stringify(s.cola) ||
-      JSON.stringify(last.lote) !== JSON.stringify(s.lote)
-    )
-      queue(s)
+    if (change || JSON.stringify(last.cola) !== JSON.stringify(s.cola)) queue(s)
     if (change) {
       recent = (await api('lista', { carpeta: 'recientes', limit: 4 })).items
       $('#recent').innerHTML = recent.map((r) => card(r)).join('')
@@ -943,7 +922,6 @@ async function config(reset = true) {
   $('#config [name=gpu]').disabled = !cuda
   $('#gpuInfo').hidden = cuda
   if (carpetaActiva && carpetaActiva !== ajustes.carpeta) {
-    lote = []
     registradas.clear()
   }
   carpetaActiva = ajustes.carpeta

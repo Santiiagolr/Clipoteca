@@ -75,6 +75,56 @@ test('No se toman publicaciones desde parámetros de login ni se siguen bucles',
   }
 })
 
+test('La cola muestra el envío más reciente arriba y procesa primero el más antiguo', async (t) => {
+  const settings = { ...defaults, carpeta: fs.mkdtempSync(path.join(home, 'cola-')) }
+  let lib = new Biblioteca(settings)
+  t.after(() => lib.db.close())
+  lib.start = () => {}
+  const enviar = (...ids) => lib.links(ids.map((id) => 'instagram.com/p/' + id).join(' '), true)
+  const vista = () => lib.queue().map((r) => r.id)
+  enviar('Uno')
+  enviar('Dos', 'Tres')
+  lib.run("UPDATE refs SET tarea='Procesando', actualizada='2099' WHERE id='Uno'")
+  lib.cancelar('Dos')
+  enviar('Cuatro', 'Uno')
+  assert.deepEqual(vista(), ['Cuatro', 'Tres', 'Dos', 'Uno'])
+
+  // Simular una biblioteca anterior con una descarga interrumpida.
+  lib.db.exec('DROP INDEX orden_cola; ALTER TABLE refs DROP COLUMN turno')
+  lib.db.close()
+  lib = new Biblioteca(settings)
+  lib.start = () => {}
+  assert.deepEqual(vista(), ['Cuatro', 'Tres', 'Dos', 'Uno'])
+  lib.retry('Dos')
+  enviar('Cinco')
+  const esperado = ['Cinco', 'Dos', 'Cuatro', 'Tres', 'Uno']
+  assert.deepEqual(vista(), esperado)
+  lib.db.close()
+  lib = new Biblioteca(settings)
+  const procesadas = []
+  lib.work = async ({ id }) => {
+    procesadas.push(id)
+    lib.run("UPDATE refs SET tarea=NULL, paso='Lista' WHERE id=?", id)
+    assert.deepEqual(vista(), esperado)
+  }
+  await lib.drain()
+  assert.deepEqual(procesadas, [...esperado].reverse())
+})
+
+test('Los trabajos activos siguen accesibles debajo de 500 envíos más recientes', (t) => {
+  const lib = new Biblioteca({ ...defaults, carpeta: fs.mkdtempSync(path.join(home, 'larga-')) })
+  t.after(() => lib.db.close())
+  lib.start = () => {}
+  lib.links('instagram.com/p/Primera', true)
+  lib.db.exec(`WITH RECURSIVE serie(n) AS (VALUES(2) UNION ALL SELECT n+1 FROM serie WHERE n<501)
+    INSERT INTO refs(id,entrada,estado,tarea,turno)
+    SELECT 'Post' || n, '{}', 'Por utilizar', 'Error', n FROM serie`)
+  const cola = lib.queue()
+  assert.equal(cola.length, 501)
+  assert.equal(cola[0].id, 'Post501')
+  assert.equal(cola.at(-1).id, 'Primera')
+})
+
 test('Los enlaces manuales son privados, independientes por post y se conservan al reabrir', (t) => {
   const carpeta = fs.mkdtempSync(path.join(home, 'manual-'))
   const settings = { ...defaults, carpeta }
