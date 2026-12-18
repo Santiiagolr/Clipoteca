@@ -68,7 +68,7 @@ try {
     win32metadata: {
       CompanyName: 'Clipoteca',
       ProductName: 'Clipoteca',
-      FileDescription: pkg.description,
+      FileDescription: pkg.productName,
     },
   })
   // Los accesos directos pueden usar el mismo ícono que lleva el ejecutable.
