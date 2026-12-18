@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process'
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'clipoteca-test-'))
 process.env.CLIPOTECA_HOME = home
 const { Biblioteca, defaults } = await import('./biblioteca.mjs')
-const { originales, root, enlaces, deps } = await import('./util.mjs')
+const { originales, root, enlaces, deps, crearResolver } = await import('./util.mjs')
 const { historicos, proyectos, indiceProyectos } = await import('./catalogo.mjs')
 
 test('Enlaces contiguos y repetidos', () => {
@@ -17,6 +17,62 @@ test('Enlaces contiguos y repetidos', () => {
   const r = enlaces(a + a + 'https://www.instagram.com/reel/Ejemplo_2/')
   assert.deepEqual(r.orden, [0, 0, 1])
   assert.equal(r.repetidos, 1)
+})
+
+test('Compartidos y directos conservan el orden y llegan a la cola con el ID real', async (t) => {
+  const consultas = []
+  const resolver = crearResolver(async (url, opciones) => {
+    consultas.push([url, opciones.redirect])
+    const location = url.includes('/share/reel/') ? '/cuenta/reels/Video_1/' : '/p/Foto_1/?utm_source=test'
+    return new Response(null, { status: 302, headers: { location } })
+  })
+  const share = 'https://www.instagram.com/share/Token_1'
+  const texto = share + '?igsh=abc' + share + ' instagram.com/share/reel/Token_2/ instagram.com/p/Foto_1/'
+  const lib = new Biblioteca({ ...defaults, carpeta: fs.mkdtempSync(path.join(home, 'share-')) })
+  t.after(() => lib.db.close())
+  lib.start = () => {}
+  const previa = await resolver(texto)
+  assert.deepEqual(previa.fallidos, [])
+  assert.deepEqual(lib.links(previa.directos).orden, [0, 0, 1, 0])
+  const lote = lib.links((await resolver(texto)).directos, true)
+  assert.equal(lote.repetidos, 2)
+  assert.deepEqual(lib.queue(['Foto_1', 'Video_1']).map((r) => r.url), [
+    'https://www.instagram.com/p/Foto_1/', 'https://www.instagram.com/reel/Video_1/',
+  ])
+  assert.deepEqual(consultas, [
+    [share + '/', 'manual'], ['https://www.instagram.com/share/reel/Token_2/', 'manual'],
+  ])
+})
+
+test('Un share fallido se puede reintentar sin perder directos ni seguir destinos ajenos', async () => {
+  const share = 'https://www.instagram.com/share/p/Token_1/'
+  const directos = 'instagram.com/tv/Normal_1/'
+  const consultas = []
+  const resolver = crearResolver(async (url) => {
+    consultas.push(url)
+    const location = consultas.length === 1 ? 'https://instagram.com.ejemplo.com/share/abc/' : '/p/Real_1/'
+    return new Response(null, { status: 302, headers: { location } })
+  })
+  assert.equal(enlaces(share).links.length, 0)
+  const lote = await resolver(share + ' ' + directos)
+  assert.deepEqual(lote.fallidos, [share])
+  assert.deepEqual(enlaces(lote.directos).links.map((r) => r.id), ['Normal_1'])
+  assert.equal(enlaces((await resolver(share)).directos).links[0].id, 'Real_1')
+  assert.deepEqual(consultas, [share, share])
+})
+
+test('No se toman publicaciones desde parámetros de login ni se siguen bucles', async () => {
+  for (const location of ['/accounts/login/?next=/p/Falso/', '/share/Loop/']) {
+    let visitas = 0
+    const resolver = crearResolver(async () => {
+      visitas++
+      return new Response(null, { status: 302, headers: { location } })
+    })
+    const { directos, fallidos } = await resolver('instagram.com/share/Loop/')
+    assert.equal(fallidos.length, 1)
+    assert.equal(enlaces(directos).links.length, 0)
+    assert.ok(visitas <= 4)
+  }
 })
 
 test('Los enlaces manuales son privados, independientes por post y se conservan al reabrir', (t) => {

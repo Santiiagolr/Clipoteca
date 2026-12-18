@@ -67,14 +67,76 @@ export function run(bin, args, cwd, signal, timeout = 600000) {
     )
   })
 }
+// Un segundo enlace puede empezar dentro de los parámetros o pegado al código anterior.
+const separar = (texto) =>
+  String(texto).replace(/https?:\/\/(?:(?:www|m)\.)?instagram\.com\//gi, '\n$&')
+const compartido = /(?<![\w.@/-])(?:https?:\/\/)?(?:(?:www|m)\.)?instagram\.com\/share\/((?:(?:p|reels?|tv)\/)?[\w-]{3,128})(?![\w-]|\/[\w-])\/?(?:\?[^\s<>"',;|()[\]{}\u200b]*)?/gi
+
+// El token de share no es el ID de la publicación. Solo seguir redirecciones de Instagram.
+async function destinoShare(url, solicitar) {
+  const signal = AbortSignal.timeout(10000)
+  for (let salto = 0; salto < 4; salto++) {
+    const res = await solicitar(url, { redirect: 'manual', signal })
+    await res.body?.cancel()
+    const location = res.headers.get('location')
+    if (res.status < 300 || res.status >= 400 || !location) return null
+    const destino = new URL(location, url)
+    if (
+      destino.protocol !== 'https:' || destino.username || destino.password || destino.port ||
+      !/^(?:(?:www|m)\.)?instagram\.com$/i.test(destino.hostname)
+    ) return null
+    url = destino.origin + destino.pathname
+    if (/^\/share\//i.test(destino.pathname)) continue
+    const ref = enlaces(url).links[0]
+    return ref && ref.original === url ? ref.url : null
+  }
+  return null
+}
+
+// Reutilizar la resolución entre la vista previa y Agregar, sin guardar tokens en disco.
+export function crearResolver(solicitar = fetch) {
+  const cache = new Map()
+  function consultar(url) {
+    const previo = cache.get(url)
+    if (previo?.vence > Date.now()) return previo.promesa
+    const promesa = destinoShare(url, solicitar).catch(() => null)
+    if (cache.size >= 500) cache.delete(cache.keys().next().value)
+    cache.set(url, { promesa, vence: Date.now() + 300000 })
+    promesa.then((valor) => {
+      if (!valor && cache.get(url)?.promesa === promesa) cache.delete(url)
+    })
+    return promesa
+  }
+  return async (texto) => {
+    const separado = separar(texto)
+    const destinos = new Map()
+    for (const m of separado.matchAll(compartido)) destinos.set(m[1], null)
+    check(destinos.size <= 500, 'Procesá hasta 500 enlaces compartidos por lote.')
+    const pendientes = destinos.keys()
+    async function resolver() {
+      for (const token of pendientes) {
+        destinos.set(token, await consultar('https://www.instagram.com/share/' + token + '/'))
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(4, destinos.size) }, resolver))
+    const fallidos = []
+    const directos = separado.replace(compartido, (original, token) => {
+      const url = destinos.get(token)
+      if (url) return url
+      fallidos.push(original)
+      return ''
+    })
+    return { directos, fallidos }
+  }
+}
+
 export function enlaces(texto) {
   const links = [],
     orden = []
   const indice = new Map()
-  // Un segundo enlace completo puede empezar dentro de los parámetros o pegado al código anterior.
-  const separado = String(texto).replace(/https?:\/\/(?:(?:www|m)\.)?instagram\.com\//gi, '\n$&')
+  const separado = separar(texto)
   for (const m of separado.matchAll(
-    /(?<![\w.@/-])(?:https?:\/\/)?(?:(?:www|m)\.)?instagram\.com\/(?:[\w.]+\/)?(p|reels?|tv)\/([A-Za-z0-9_-]{3,64})(?![\w-])\/?(?:\?[^\s<>"',;|()[\]{}\u200b]*)?/gi,
+    /(?<![\w.@/-])(?:https?:\/\/)?(?:(?:www|m)\.)?instagram\.com\/(?:(?!share\/)[\w.]+\/)?(p|reels?|tv)\/([A-Za-z0-9_-]{3,64})(?![\w-])\/?(?:\?[^\s<>"',;|()[\]{}\u200b]*)?/gi,
   )) {
     const id = m[2],
       type = m[1].toLowerCase().replace('reels', 'reel')

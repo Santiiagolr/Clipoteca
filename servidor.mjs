@@ -3,7 +3,7 @@ import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
-import { app, base, root, modelos, atomic, check, json, allFiles, run, read } from './util.mjs'
+import { app, base, root, modelos, atomic, check, json, allFiles, run, read, crearResolver } from './util.mjs'
 import { Biblioteca, defaults, accionesEtiqueta } from './biblioteca.mjs'
 import { accesoProyecto, proyectos, fuentes } from './catalogo.mjs'
 import { sesion, acceso, instagram } from './instagram.mjs'
@@ -151,6 +151,7 @@ function quitarVideo(id) {
 }
 let consultando = false
 let proximaRevisionHistorias = 0
+const resolverEnlaces = crearResolver()
 async function api(name, b) {
   switch (name) {
     case 'inicio':
@@ -170,10 +171,12 @@ async function api(name, b) {
         total: lib.get('SELECT count(*) n FROM refs WHERE datos IS NOT NULL').n,
       }
     case 'previa':
-      return lib.links(b.texto)
-    case 'agregar':
-      if (!lib.running) lib.importar()
-      return lib.links(b.texto, true)
+    case 'agregar': {
+      const { directos, fallidos } = await resolverEnlaces(b.texto)
+      const guardar = name === 'agregar'
+      if (guardar && !lib.running) lib.importar()
+      return { ...lib.links(directos, guardar), fallidos }
+    }
     case 'cancelar':
       lib.cancelar(b.id)
       break

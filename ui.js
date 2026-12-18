@@ -591,6 +591,11 @@ async function preview() {
   $('#start').disabled = true
   $('#pre').replaceChildren()
   if (!texto.trim()) return
+  if (/instagram\.com\/share\//i.test(texto)) {
+    $('#pre').textContent = 'Consultando enlaces compartidos en Instagram…'
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    if (num !== previewNum) return
+  }
   let data
   try {
     data = await api('previa', { texto })
@@ -611,6 +616,10 @@ async function preview() {
   const primero = new Map()
   $('#pre').innerHTML =
     `<p>${items.length ? counts.join(' · ') : 'Pegá un enlace a una publicación o un reel de Instagram.'}</p>` +
+    (data.fallidos.length
+      ? '<p>No se pudieron resolver estos enlaces. Volvé a intentar o pegá el enlace directo.</p>' +
+        data.fallidos.map((url) => `<div class="line">${esc(url)}</div>`).join('')
+      : '') +
     orden
       .map((pos, i) => {
         const r = items[pos]
@@ -630,7 +639,7 @@ function separarEnlaces() {
   const campo = $('#texto')
   const texto = campo.value
   const inicio =
-    /(?:https?:\/\/)?(?:(?:www|m)\.)?instagram\.com\/(?:[\w.]+\/)?(?:p|reels?|tv)\/(?=[\w-]{3})/gi
+    /(?:https?:\/\/)?(?:(?:www|m)\.)?instagram\.com\/(?:share\/(?:(?:p|reels?|tv)\/)?|(?:[\w.]+\/)?(?:p|reels?|tv)\/)(?=[\w-]{3})/gi
   let anterior = -1
   const cortes = []
   for (const m of texto.matchAll(inicio)) {
@@ -686,7 +695,7 @@ $('#start').onclick = async () => {
   $('#start').disabled = true
   const texto = $('#texto').value
   try {
-    const { items } = await api('agregar', { texto })
+    const { items, fallidos } = await api('agregar', { texto })
     lote = items.map((r) => r.id)
     registradas = new Set(
       items
@@ -695,7 +704,10 @@ $('#start').onclick = async () => {
     )
     const n = items.filter((r) => !r.existente).length
     notify(n === 1 ? 'Se agregó 1 referencia a la cola.' : `Se agregaron ${n} referencias a la cola.`)
-    if ($('#texto').value === texto) $('#clear').click()
+    if ($('#texto').value === texto) {
+      if (fallidos.length) $('#texto').value = fallidos.join('\n')
+      else $('#clear').click()
+    }
     $('#queue').scrollTop = 0
     await poll(true)
   } finally {
