@@ -19,6 +19,196 @@ test('Enlaces contiguos y repetidos', () => {
   assert.equal(r.repetidos, 1)
 })
 
+test('Los enlaces manuales son privados, independientes por post y se conservan al reabrir', (t) => {
+  const carpeta = fs.mkdtempSync(path.join(home, 'manual-'))
+  const settings = { ...defaults, carpeta }
+  let lib = new Biblioteca(settings)
+  t.after(() => lib.db.close())
+  const video = path.join(home, 'Historia de prueba á.mp4')
+  const editable = path.join(home, 'Carpeta del reel')
+  fs.writeFileSync(video, 'ejemplo')
+  fs.mkdirSync(editable)
+  for (const id of ['PostA', 'PostB', 'Proyecto']) {
+    const propia = id === 'Proyecto'
+    const datos = { id, titulo: id, tipo: 'Foto', placas: [], origen: propia ? 'Catálogo' : 'Instagram' }
+    lib.run(
+      "INSERT INTO refs (id,archivo,entrada,estado,datos,propia) VALUES(?,?,'{}','Por utilizar',?,?)",
+      id, id, JSON.stringify(datos), Number(propia),
+    )
+    lib.exportar(id)
+  }
+  const solicitud = (id, tipo, clase) => ({ id, versionFicha: lib.detail(id).versionFicha, tipo, clase })
+  const primera = solicitud('PostA', 'historia', 'archivo')
+  assert.throws(() => lib.enlazar(primera, editable), /tipo seleccionado/)
+  assert.throws(() => lib.enlazar(primera, 'relativo.mp4'), /Ubicación inválida/)
+  assert.throws(() => lib.enlazar(solicitud('Proyecto', 'reel', 'carpeta'), editable), /post/)
+  assert.throws(() => lib.enlazar(solicitud('PostA', 'otro', 'archivo'), video), /Tipo de enlace/)
+  lib.enlazar(primera, video)
+  assert.throws(() => lib.enlazar(primera, video), /ficha cambió/)
+  const filtrados = (enlace) => lib.lista({ carpeta: 'produccion', enlace }).items.map((x) => x.id)
+  assert.deepEqual(filtrados('historia'), ['PostA'])
+  assert.deepEqual(filtrados('reel'), [])
+  lib.enlazar(solicitud('PostA', 'reel', 'carpeta'), editable)
+  assert.deepEqual(filtrados('ambos'), ['PostA'])
+  assert.equal(lib.detail('PostA').estado, 'Por utilizar')
+  lib.db.close()
+  lib = new Biblioteca(settings)
+  assert.deepEqual(filtrados('ambos'), ['PostA'])
+  const destino = (tipo) => lib.get('SELECT ruta FROM enlaces_post WHERE post=? AND tipo=?', 'PostA', tipo).ruta
+  assert.equal(destino('historia'), video)
+  assert.equal(destino('reel'), editable)
+  const ficha = lib.detail('PostA')
+  const publico = JSON.stringify([ficha, lib.lista({ carpeta: 'produccion' })]) +
+    fs.readFileSync(path.join(carpeta, ficha.carpeta, 'Ficha.json'), 'utf8')
+  for (const ruta of [video, editable]) assert.ok(!publico.includes(path.basename(ruta)))
+  lib.enlazar(solicitud('PostA', 'historia', 'carpeta'), home)
+  assert.equal(destino('historia'), home)
+  assert.equal(destino('reel'), editable)
+  lib.organizar('eliminar', [lib.detail('PostA')], true)
+  assert.equal(lib.get('SELECT count(*) n FROM enlaces_post').n, 0)
+  assert.ok(fs.existsSync(video) && fs.existsSync(editable))
+})
+
+test('Las etiquetas Reel y Carrusel se combinan sin crear enlaces ni cambiar el estado', (t) => {
+  const settings = { ...defaults, carpeta: fs.mkdtempSync(path.join(home, 'marcas-')) }
+  let lib = new Biblioteca(settings)
+  t.after(() => lib.db.close())
+  for (const id of ['Post', 'Proyecto', 'Usado']) {
+    const proyecto = id === 'Post' ? null : 'Demo'
+    const datos = { id, titulo: id, tipo: 'Foto', placas: [], proyecto, historia: true }
+    lib.run(
+      "INSERT INTO refs (id,archivo,entrada,estado,datos,propia) VALUES(?,?,'{}',?,?,?)",
+      id, id, proyecto ? 'Utilizado' : 'Por utilizar', JSON.stringify(datos), Number(id === 'Proyecto'),
+    )
+    lib.exportar(id)
+  }
+  const marcar = (accion, id = 'Post') => lib.organizar(accion, [lib.detail(id)])
+  const filtrar = (etiqueta, carpeta = 'produccion', enlace = '') =>
+    lib.lista({ carpeta, etiqueta, enlace }).total
+  const anterior = lib.detail('Post')
+  marcar('reel')
+  assert.throws(() => lib.organizar('carrusel', [anterior]), /selección cambió/)
+  marcar('carrusel')
+  assert.equal(lib.get('SELECT count(*) n FROM enlaces_post').n, 0)
+  assert.equal(filtrar('', 'produccion', 'alguno'), 0)
+  const ficha = path.join(settings.carpeta, anterior.carpeta)
+  const info = JSON.parse(fs.readFileSync(path.join(ficha, 'Ficha.json')))
+  assert.ok(info.reel && info.carrusel && info.historia)
+  assert.match(fs.readFileSync(path.join(ficha, 'Ficha.txt'), 'utf8'), /Etiqueta · Reel\s+Etiqueta · Carrusel/)
+  lib.db.close()
+  lib = new Biblioteca(settings)
+  for (const nombre of ['Reel', 'Carrusel', 'Historia']) assert.equal(filtrar(nombre), 1)
+  const post = lib.detail('Post')
+  assert.equal(post.estado, 'Por utilizar')
+  assert.equal(post.tipo, 'Foto')
+  assert.ok(post.reel && post.carrusel && !post.reelEnlazado && !post.carruselEnlazado)
+  marcar('quitarReel')
+  assert.equal(filtrar('Reel'), 0)
+  assert.equal(filtrar('Carrusel'), 1)
+  marcar('quitarCarrusel')
+  assert.equal(filtrar('Carrusel'), 0)
+  assert.equal(filtrar('Historia'), 1)
+  marcar('reel', 'Proyecto')
+  assert.equal(filtrar('Reel', 'proyectos'), 1)
+  assert.equal(filtrar('', 'proyectos', 'alguno'), 0)
+  marcar('carrusel', 'Usado')
+  assert.equal(filtrar('Carrusel', 'proyectos'), 0)
+  assert.equal(filtrar('Carrusel', 'utilizados', 'reel'), 1)
+  assert.equal(filtrar('', 'utilizados', 'reel-carrusel'), 0)
+  marcar('quitarCarrusel', 'Usado')
+  assert.equal(filtrar('Reel', 'utilizados', 'reel'), 1)
+})
+
+test('La migración conserva enlaces y las etiquetas filtran las piezas creadas', (t) => {
+  const settings = { ...defaults, carpeta: fs.mkdtempSync(path.join(home, 'etiquetas-')) }
+  let lib = new Biblioteca(settings)
+  t.after(() => lib.db.close())
+  // Reproducir la restricción anterior en una biblioteca de prueba vacía.
+  lib.db.exec(`DROP TABLE enlaces_post;
+    CREATE TABLE enlaces_post(
+      post TEXT NOT NULL REFERENCES refs(id) ON DELETE CASCADE,
+      tipo TEXT NOT NULL CHECK(tipo IN ('reel','historia')),
+      ruta TEXT NOT NULL, PRIMARY KEY(post,tipo)
+    );`)
+  const piezas = [
+    [], ['reel'], ['historia'], ['reel', 'historia'], ['carrusel'],
+    ['reel', 'carrusel'], ['carrusel', 'historia'], ['reel', 'carrusel', 'historia'],
+  ]
+  for (const [i, tipos] of piezas.entries()) {
+    const id = 'Post' + i
+    const datos = { id, titulo: id, tipo: i ? 'Foto' : 'Carrusel', historia: i === 0, placas: [] }
+    lib.run(
+      "INSERT INTO refs (id,archivo,entrada,estado,datos) VALUES(?,?,'{}','Por utilizar',?)",
+      id, id, JSON.stringify(datos),
+    )
+    for (const tipo of tipos.filter((x) => x !== 'carrusel'))
+      lib.run('INSERT INTO enlaces_post VALUES(?,?,?)', id, tipo, path.join(home, tipo + '.mp4'))
+    lib.exportar(id)
+  }
+  const rutas = () => lib.all('SELECT * FROM enlaces_post ORDER BY post,tipo')
+  const anteriores = rutas()
+  lib.db.close()
+  lib = new Biblioteca(settings)
+  assert.deepEqual(rutas(), anteriores)
+  const destino = path.join(home, 'Placas privadas')
+  fs.mkdirSync(destino)
+  for (const [i, tipos] of piezas.entries()) {
+    if (!tipos.includes('carrusel')) continue
+    const { id, versionFicha } = lib.detail('Post' + i)
+    lib.enlazar({ id, versionFicha, tipo: 'carrusel', clase: 'carpeta' }, destino)
+  }
+  const filtro = (etiqueta, opciones) => lib.lista({ carpeta: 'produccion', etiqueta, ...opciones })
+  assert.equal(filtro('Historia').total, 1)
+  assert.equal(filtro('Reel').total, 4)
+  assert.equal(filtro('Carrusel').total, 4)
+  assert.equal(filtro('Carrusel', { tipo: 'Carrusel' }).total, 0)
+  assert.equal(filtro('Carrusel', { buscar: 'Post6', enlace: 'carrusel-historia' }).total, 1)
+  assert.equal(filtro('Reel', { enlace: 'reel-carrusel' }).total, 1)
+  assert.equal(filtro('Carrusel', { enlace: 'carrusel' }).items[0].id, 'Post4')
+  assert.equal(filtro('', { enlace: 'alguno' }).total, 7)
+  assert.equal(filtro('', { enlace: 'todos' }).items[0].id, 'Post7')
+  assert.equal(filtro('Carrusel', { limit: 1, offset: 3 }).items[0].id, 'Post4')
+  assert.throws(() => filtro('otra'), /Filtro de etiqueta inválido/)
+  assert.ok(!JSON.stringify(filtro('Carrusel')).includes('Placas privadas'))
+  lib.db.close()
+  lib = new Biblioteca(settings)
+  assert.equal(lib.detail('Post7').carruselEnlazado, true)
+  assert.deepEqual(rutas().filter((r) => r.tipo !== 'carrusel'), anteriores)
+  assert.ok(rutas().filter((r) => r.tipo === 'carrusel').every((r) => r.ruta === destino))
+  assert.deepEqual(lib.all('PRAGMA foreign_key_check'), [])
+  assert.equal(lib.get('PRAGMA integrity_check').integrity_check, 'ok')
+})
+
+test('El material del catálogo en Utilizados muestra la pieza creada y conserva su historia', (t) => {
+  const carpeta = fs.mkdtempSync(path.join(home, 'catalogo-'))
+  const lib = new Biblioteca({ ...defaults, carpeta })
+  t.after(() => lib.db.close())
+  const id = 'Fuente'
+  const datos = {
+    id, origen: 'Catálogo', titulo: 'Demo', proyecto: 'Demo', tipo: 'Carrusel', historia: true, placas: [],
+  }
+  lib.run(
+    "INSERT INTO refs (id,archivo,entrada,estado,datos,propia,archivada) VALUES(?,?,'{}','Utilizado',?,1,1)",
+    id, id, JSON.stringify(datos),
+  )
+  lib.run(
+    "INSERT INTO historias(proyecto,historia,video) VALUES('Demo','Historia - Demo',?)",
+    path.join(home, 'Historia - Demo.mp4'),
+  )
+  lib.exportar(id)
+  const usadas = (etiqueta) => lib.lista({ carpeta: 'utilizados', etiqueta, enlace: 'ambos' })
+  assert.equal(usadas('Reel').items[0].tipo, 'Carrusel')
+  assert.equal(usadas('Historia').total, 1)
+  assert.equal(usadas('Carrusel').total, 0)
+  assert.equal(lib.detail(id).reelEnlazado, true)
+  assert.equal(lib.detail(id).historiaEnlazada, true)
+  lib.organizar('restaurar', [lib.detail(id)])
+  assert.equal(lib.lista({ carpeta: 'proyectos', enlace: 'historia' }).total, 1)
+  assert.equal(lib.detail(id).reelEnlazado, false)
+  lib.organizar('utilizados', [lib.detail(id)])
+  assert.equal(usadas('Reel').total, 1)
+})
+
 test('Biblioteca nueva, proyectos opcionales, estados, OCR, vídeo y limpieza', async (t) => {
   const lib = new Biblioteca(defaults)
   t.after(async () => {
@@ -77,6 +267,7 @@ test('Biblioteca nueva, proyectos opcionales, estados, OCR, vídeo y limpieza', 
   assert.equal(lib.importar(), 3)
   await lib.running
   assert.equal(lib.lista({ carpeta: 'proyectos' }).total, 1)
+  assert.equal(lib.lista({ carpeta: 'proyectos' }).items[0].reelEnlazado, false)
   assert.equal(lib.lista({ carpeta: 'produccion' }).total, 2)
   const r = lib.detail('Ejemplo_1')
   assert.equal(r.tipo, 'Carrusel')
@@ -84,13 +275,46 @@ test('Biblioteca nueva, proyectos opcionales, estados, OCR, vídeo y limpieza', 
   assert.equal(r.placas.length, 2)
   assert.ok(fs.existsSync(path.join(originales, r.mosaico.archivo)))
   const reel = lib.lista({ carpeta: 'produccion', tipo: 'Reel' }).items[0]
+  assert.equal(reel.reelEnlazado, false)
   assert.ok(lib.detail(reel.id).placas.length >= 6)
   assert.ok(lib.detail(reel.id).srt)
   lib.estado(r.id, 'Referencia')
   assert.equal(lib.lista().total, 1)
   lib.estado(r.id, 'Por utilizar')
   assert.throws(() => lib.estado(r.id, 'Utilizado'), /proyecto asociado/)
+  const marcar = (id, accion) => lib.organizar(accion, [lib.detail(id)])
+  marcar(reel.id, 'historia')
+  assert.equal(lib.detail(reel.id).historia, true)
+  marcar(reel.id, 'quitarHistoria')
+  const anteriorMarca = lib.detail(r.id)
+  marcar(r.id, 'historia')
+  assert.throws(() => lib.organizar('historia', [anteriorMarca]), /selección cambió/)
+  const historias = (carpeta, filtros = {}) => lib.lista({ carpeta, soloHistoria: true, ...filtros })
+  assert.deepEqual(historias('produccion').items.map((x) => x.id), [r.id])
+  assert.equal(historias('produccion', { ocultos: ['Carrusel'] }).total, 0)
+  assert.equal(historias('produccion', { limit: 0 }).total, 1)
+  assert.equal(historias('produccion').items[0].historiaEnlazada, false)
+  const porEnlace = (carpeta, enlace, filtros = {}) => lib.lista({ carpeta, enlace, ...filtros })
+  assert.equal(porEnlace('produccion', 'alguno').total, 0)
+  assert.throws(() => porEnlace('produccion', 'otro'), /Filtro de enlace inválido/)
   lib.estado(r.id, 'Utilizado', 'Demo')
+  const demo = lib.lista({ carpeta: 'proyectos' }).items[0]
+  assert.equal(demo.reelEnlazado, false)
+  assert.equal(lib.detail(r.id).reelEnlazado, true)
+  assert.equal(lib.detail(r.id).historiaEnlazada, false)
+  assert.equal(porEnlace('utilizados', 'reel').total, 1)
+  assert.equal(porEnlace('proyectos', 'alguno').total, 0)
+  assert.equal(porEnlace('proyectos', 'historia').total, 0)
+  assert.equal(porEnlace('utilizados', 'ambos').total, 0)
+  assert.equal(demo.historia, true)
+  assert.equal(lib.lista({ carpeta: 'utilizados' }).items[0].historia, true)
+  marcar(demo.id, 'quitarHistoria')
+  assert.equal(lib.lista({ carpeta: 'proyectos' }).total, 1)
+  assert.equal(lib.detail(r.id).historia, false)
+  assert.equal(historias('proyectos').total, 0)
+  assert.equal(historias('utilizados').total, 0)
+  marcar(r.id, 'historia')
+  assert.equal(lib.detail(demo.id).historia, true)
   assert.equal(lib.lista({ carpeta: 'utilizados' }).items[0].proyecto, 'Demo')
   const usada = lib.detail(r.id)
   assert.match(usada.carpeta, /^Utilizados\//)
@@ -139,6 +363,89 @@ test('Biblioteca nueva, proyectos opcionales, estados, OCR, vídeo y limpieza', 
   assert.deepEqual(proyectos(), [previo])
   assert.equal(lib.importar(), 0)
   await lib.running
+  // La historia puede crearse al finalizar, y el MP4 exportarse o trasladarse después.
+  marcar(r.id, 'quitarHistoria')
+  const salida = path.join(externo, 'Historias')
+  fs.mkdirSync(salida)
+  const original = path.join(dir, 'prueba.mp4')
+  fs.copyFileSync(original, path.join(salida, 'Historia - Demo ampliada.mp4'))
+  lib.actualizarHistorias()
+  assert.equal(lib.detail(r.id).historiaEnlazada, false)
+  const story = path.join(externo, 'Historia - Demo')
+  fs.mkdirSync(story)
+  fs.writeFileSync(path.join(story, 'index.html'), '<title>Historia</title>')
+  lib.estado(reel.id, 'Utilizado', 'Demo')
+  const registro = () => lib.get('SELECT * FROM historias WHERE proyecto=?', 'Demo')
+  assert.equal(registro().editable, path.join(story, 'index.html'))
+  assert.equal(registro().video, null)
+  assert.equal(historias('proyectos', { buscar: 'demo', estado: 'Utilizado' }).total, 1)
+  assert.equal(historias('utilizados').total, 2)
+  assert.ok(historias('utilizados').items.every((x) => x.reelEnlazado && x.historiaEnlazada))
+  const ambos = porEnlace('utilizados', 'ambos', { buscar: 'demo', limit: 1 })
+  assert.equal(ambos.total, 2)
+  assert.equal(ambos.items.length, 1)
+  assert.equal(porEnlace('utilizados', 'alguno', { tipo: 'Carrusel' }).total, 1)
+  assert.equal(porEnlace('utilizados', 'reel').total, 0)
+  assert.equal(porEnlace('utilizados', 'historia').total, 0)
+  assert.ok(lib.detail(demo.id).historiaEnlazada)
+  const fichaProyecto = path.join(originales, lib.detail(demo.id).carpeta, 'Ficha.json')
+  assert.equal(JSON.parse(fs.readFileSync(fichaProyecto)).historiaEnlazada, true)
+  const video = path.join(salida, 'Historia - Demo 2026-12-18 10.15.mp4')
+  fs.copyFileSync(original, video)
+  lib.sincronizar()
+  assert.equal(registro().video, video)
+  const subidas = path.join(salida, 'Historias Subidas')
+  fs.mkdirSync(subidas)
+  const publicado = path.join(subidas, path.basename(video))
+  fs.renameSync(video, publicado)
+  lib.actualizarHistorias()
+  assert.equal(registro().video, publicado)
+  const cambios = lib.get('SELECT total_changes() n').n
+  lib.actualizarHistorias()
+  assert.equal(lib.get('SELECT total_changes() n').n, cambios)
+  for (const obj of [lib.detail(r.id), historias('proyectos'), historias('utilizados')])
+    assert.ok(!JSON.stringify(obj).includes(path.basename(video)))
+  marcar(r.id, 'quitarHistoria')
+  const reabierta = new Biblioteca(defaults)
+  try {
+    assert.equal(reabierta.detail(r.id).historiaEnlazada, true)
+    assert.equal(reabierta.lista({ carpeta: 'utilizados', soloHistoria: true }).total, 0)
+    assert.equal(reabierta.get('SELECT video FROM historias WHERE proyecto=?', 'Demo').video, publicado)
+  } finally {
+    reabierta.db.close()
+  }
+  // La cadena de la historia permanece aunque el último post deje de usar el reel.
+  lib.estado(r.id, 'Referencia')
+  assert.equal(lib.detail(r.id).reelEnlazado, false)
+  assert.equal(lib.detail(demo.id).reelEnlazado, false)
+  lib.estado(reel.id, 'Por utilizar')
+  assert.equal(lib.detail(demo.id).reelEnlazado, false)
+  assert.equal(lib.detail(demo.id).historiaEnlazada, true)
+  assert.equal(porEnlace('proyectos', 'historia').total, 1)
+  assert.equal(porEnlace('proyectos', 'alguno').total, 1)
+  assert.equal(porEnlace('proyectos', 'ambos').total, 0)
+  assert.equal(porEnlace('proyectos', 'historia', { soloHistoria: true }).total, 0)
+  // El agente puede producir un carrusel a partir de un reel aunque el nombre no tenga prefijo.
+  const finalizar = (tipo) =>
+    lib.estado(reel.id, 'Utilizado', 'Demo', lib.detail(reel.id).versionFicha, tipo)
+  assert.throws(() => finalizar('foto'), /reel o carrusel/)
+  finalizar('carrusel')
+  assert.equal(lib.detail(reel.id).tipo, 'Reel')
+  assert.equal(lib.detail(reel.id).reelEnlazado, false)
+  assert.equal(lib.detail(demo.id).carruselEnlazado, false)
+  assert.equal(porEnlace('utilizados', 'carrusel-historia', { etiqueta: 'Carrusel' }).total, 1)
+  const previa = lib.detail(reel.id)
+  const fichaUsada = JSON.parse(fs.readFileSync(path.join(originales, previa.carpeta, 'Ficha.json')))
+  assert.equal(fichaUsada.tipoResultado, 'carrusel')
+  finalizar()
+  assert.equal(lib.detail(reel.id).tipoResultado, 'carrusel')
+  finalizar('reel')
+  assert.equal(lib.detail(reel.id).carruselEnlazado, false)
+  assert.equal(lib.detail(reel.id).reelEnlazado, true)
+  assert.throws(() => lib.organizar('historia', [previa]), /selección cambió/)
+  lib.estado(reel.id, 'Por utilizar')
+  assert.equal(lib.detail(reel.id).tipoResultado, undefined)
+  assert.equal(lib.get('PRAGMA integrity_check').integrity_check, 'ok')
   fs.writeFileSync(config, JSON.stringify({ ...vinculo, biblioteca: path.join(home, 'Otra') }))
   assert.deepEqual(proyectos(), [])
 })

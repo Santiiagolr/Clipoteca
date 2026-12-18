@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { app, base, root, modelos, atomic, check, json, allFiles, run, read } from './util.mjs'
-import { Biblioteca, defaults } from './biblioteca.mjs'
+import { Biblioteca, defaults, accionesEtiqueta } from './biblioteca.mjs'
 import { accesoProyecto, proyectos, fuentes } from './catalogo.mjs'
 import { sesion, acceso, instagram } from './instagram.mjs'
 import { randomUUID } from 'node:crypto'
@@ -55,6 +55,33 @@ function abrir(dest) {
   const child = spawn('explorer.exe', [dest], { windowsHide: true, detached: true, stdio: 'ignore' })
   child.unref()
 }
+// El navegador sólo indica qué elegir. La ruta va del selector nativo a SQLite.
+async function seleccionarDestino(tipo, clase) {
+  if (process.send) {
+    const selector = randomUUID()
+    return new Promise((resolve, reject) => {
+      const recibir = (respuesta) => {
+        if (respuesta.selector !== selector) return
+        process.off('message', recibir)
+        if (respuesta.error) reject(Error('No se pudo abrir el selector.'))
+        else resolve(respuesta.destino)
+      }
+      process.on('message', recibir)
+      process.send({ selector, tipo, clase })
+    })
+  }
+  // Inicio independiente con node servidor.mjs en Windows, sin proceso padre Electron.
+  const elegir = clase === 'carpeta'
+    ? '$dlg = New-Object System.Windows.Forms.FolderBrowserDialog; $prop = "SelectedPath"'
+    : '$dlg = New-Object System.Windows.Forms.OpenFileDialog; $prop = "FileName"'
+  const script = `Add-Type -AssemblyName System.Windows.Forms
+    [Console]::OutputEncoding = [Text.Encoding]::UTF8
+    ${elegir}
+    if ($dlg.ShowDialog() -eq 'OK') { [Console]::Write($dlg.$prop) }`
+  const { out } = await run('powershell.exe', ['-NoProfile', '-STA', '-Command', script], app)
+  return out || null
+}
+let seleccionando = false
 function validar(body) {
   const cfg = { ...settings }
   for (const [key, min, max] of [
@@ -100,9 +127,15 @@ function quitarVideo(id) {
   videos.delete(id)
 }
 let consultando = false
+let proximaRevisionHistorias = 0
 async function api(name, b) {
   switch (name) {
     case 'inicio':
+      // La exportación puede llegar después de que Astra finalice el reel.
+      if (!lib.running && !consultando && Date.now() >= proximaRevisionHistorias) {
+        proximaRevisionHistorias = Date.now() + 30000
+        lib.actualizarHistorias()
+      }
       return {
         cola: lib.queue(),
         lote: b.lote?.length ? lib.queue(b.lote) : [],
@@ -128,13 +161,31 @@ async function api(name, b) {
       break
     case 'lista':
       return lib.lista(b)
+    case 'enlazar': {
+      check(!seleccionando, 'Ya hay un selector abierto.')
+      const biblioteca = lib
+      biblioteca.verificarEnlace(b)
+      seleccionando = true
+      try {
+        const destino = await seleccionarDestino(b.tipo, b.clase)
+        if (!destino) return { ok: true, cancelado: true }
+        check(biblioteca === lib, 'Cambió la biblioteca. Volvé a elegir la ficha.')
+        biblioteca.enlazar(b, destino)
+        return { ok: true }
+      } finally {
+        seleccionando = false
+      }
+    }
     case 'organizar': {
       const result = lib.organizar(b.accion, b.fichas, b.confirmar, b)
-      if (b.accion !== 'producir') for (const { id } of b.fichas) quitarVideo(id)
+      if (b.accion !== 'producir' && !accionesEtiqueta.has(b.accion))
+        for (const { id } of b.fichas) quitarVideo(id)
       return result
     }
-    case 'detalle':
-      return { ...lib.detail(b.id), proyectos: proyectos().map((p) => p.proyecto) }
+    case 'detalle': {
+      const { fuente, ...ficha } = lib.detail(b.id)
+      return { ...ficha, proyectos: proyectos().map((p) => p.proyecto) }
+    }
     case 'estado':
       lib.estado(b.id, b.estado, b.proyecto, b.versionFicha)
       quitarVideo(b.id)
@@ -205,15 +256,18 @@ async function api(name, b) {
       const p = proyectos().find((x) => x.proyecto === b.proyecto)
       check(p?.ficha, 'Verificá el editable de HyperFrames y su ficha en Reels y versiones.')
       const { directorio } = accesoProyecto(p.proyecto)
-      lib.estado(b.id, 'Utilizado', p.proyecto)
+      lib.estado(b.id, 'Utilizado', p.proyecto, actual.versionFicha, b.tipoResultado)
       quitarVideo(b.id)
+      const finalizada = lib.detail(b.id)
       return {
         ok: true,
         id: b.id,
         estado: 'Utilizado',
         proyecto: p.proyecto,
+        tipoResultado: finalizada.tipoResultado,
+        historiaEnlazada: finalizada.historiaEnlazada,
         directorio,
-        carpeta: ruta(lib.dir, lib.detail(b.id).carpeta),
+        carpeta: ruta(lib.dir, finalizada.carpeta),
       }
     }
     case 'pares':

@@ -6,6 +6,25 @@ const esc = (v) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   )
 const ico = (n) => `<img class="ico" src="/icons/${n}.svg" alt="">`
+const themeKey = 'clipoteca:tema'
+const themeToggle = $('#themeToggle')
+function applyTheme(dark) {
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+  themeToggle.innerHTML = ico(dark ? 'sun' : 'moon')
+  themeToggle.title = dark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'
+  themeToggle.setAttribute('aria-label', themeToggle.title)
+}
+let savedTheme
+try {
+  savedTheme = localStorage.getItem(themeKey)
+} catch {}
+applyTheme(savedTheme !== 'light')
+themeToggle.onclick = () => {
+  applyTheme(document.documentElement.dataset.theme !== 'dark')
+  try {
+    localStorage.setItem(themeKey, document.documentElement.dataset.theme)
+  } catch {}
+}
 const bytes = (n) =>
   new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 }).format(
     n >= 1e9 ? n / 1e9 : n >= 1e6 ? n / 1e6 : n / 1000,
@@ -16,7 +35,19 @@ const date = (s) =>
         new Date(s.length === 10 ? s + 'T12:00' : s),
       )
     : ''
-const tag = (s) => `<span class="tag" data-state="${esc(s)}">${esc(s)}</span>`
+const explicacion = {
+  Proyecto: 'Contenido propio que puede usarse como destino de un enlace.',
+  Reel: 'Se creó un reel a partir de este post.',
+  Carrusel: 'Se creó un carrusel a partir de este post.',
+  Historia: 'Ficha marcada para preparar una historia o que ya tiene una asociada.',
+  Utilizado: 'Esta publicación ya se usó en un proyecto.',
+  'Por utilizar': 'Publicación pendiente de usar en una producción.',
+  Referencia: 'Publicación guardada para consultar.',
+  Reservado: 'Publicación reservada para una producción en curso.',
+}
+const tag = (s, descripcion = explicacion[s] || s) =>
+  `<span class="tag" data-state="${esc(s)}" title="${esc(descripcion)}">${s === 'Proyecto' ? ico('folder') : ''}${esc(s)}</span>`
+const esProyecto = (r) => r.propia && !r.archivada
 const empty = (icon, title, desc, html = '') =>
   `<div class="empty">${ico(icon)}<h2>${esc(title)}</h2><p>${esc(desc)}</p>${html}</div>`
 const button = (id, txt = 'Ver referencia') => `<button data-id="${esc(id)}">${esc(txt)}</button>`
@@ -80,7 +111,21 @@ let shelf = defaultShelf,
   pendingDelete = [],
   busy = false
 const selected = new Set()
+const destinos = {
+  enlazarHistoria: { tipo: 'historia', campo: 'historiaEnlazada', mensaje: 'Historia enlazada' },
+  enlazarReel: { tipo: 'reel', campo: 'reelEnlazado', mensaje: 'Reel enlazado' },
+  enlazarCarrusel: { tipo: 'carrusel', campo: 'carruselEnlazado', mensaje: 'Carrusel enlazado' },
+}
 const commands = {
+  enlazarHistoria: ['link-2', 'Enlazar con Historia'],
+  enlazarReel: ['link-2', 'Enlazar con Reel'],
+  enlazarCarrusel: ['link-2', 'Enlazar con Carrusel'],
+  historia: ['tag', 'Agregar etiqueta Historia'],
+  quitarHistoria: ['tag', 'Quitar etiqueta Historia'],
+  reel: ['tag', 'Agregar etiqueta Reel'],
+  quitarReel: ['tag', 'Quitar etiqueta Reel'],
+  carrusel: ['tag', 'Agregar etiqueta Carrusel'],
+  quitarCarrusel: ['tag', 'Quitar etiqueta Carrusel'],
   utilizar: ['clapperboard', 'Marcar como Por utilizar'],
   consulta: ['images', 'Marcar como Referencia'],
   utilizado: ['check', 'Marcar como Utilizado'],
@@ -93,7 +138,7 @@ const commands = {
 }
 const cambios = { utilizar: 'Por utilizar', consulta: 'Referencia', utilizado: 'Utilizado' }
 function actions(rows, source) {
-  const own = rows.every((x) => x.propia && !x.archivada)
+  const own = rows.every(esProyecto)
   const canMove = rows.every((x) => !x.archivada && x.origen !== 'Catálogo' && !x.reservada)
   const actions = []
   if (
@@ -105,6 +150,18 @@ function actions(rows, source) {
     for (const [key, state] of Object.entries(cambios)) {
       if (rows.every((x) => x.estado !== state)) actions.push(key)
     }
+  }
+  if (source !== 'bulk' && rows.length === 1) {
+    const [r] = rows
+    const puedeMarcar = own || ['Por utilizar', 'Utilizado'].includes(r.estado)
+    for (const nombre of ['Historia', 'Reel', 'Carrusel']) {
+      const campo = nombre.toLowerCase()
+      // Reel y Carrusel ya tienen etiqueta automática cuando existe el enlace.
+      if (nombre !== 'Historia' && r[campo + 'Enlazado']) continue
+      if (r[campo]) actions.push('quitar' + nombre)
+      else if (puedeMarcar) actions.push(campo)
+    }
+    if (!esProyecto(r)) actions.push(...Object.keys(destinos))
   }
   if (rows.length && rows.every((x) => x.reservada)) actions.push('liberar')
   if (rows.length && rows.every((x) => x.propia && x.archivada)) actions.push('restaurar')
@@ -120,6 +177,24 @@ function actions(rows, source) {
     .join('')
 }
 const editable = (r) => !['Pendiente', 'Procesando'].includes(r.tarea)
+const insigniaEnlace = (tipo, texto) =>
+  `<span class="enlace-${tipo}" role="img" aria-label="${texto}" title="${texto}"></span>`
+function etiquetas(r, tarjeta = false) {
+  const proyecto = esProyecto(r)
+  const ocultarEstado = tarjeta && r.estado === 'Utilizado' && shelf === 'utilizados' && view === 'biblioteca'
+  const enlaces =
+    (r.reelEnlazado ? insigniaEnlace('reel', 'Este post está enlazado con su reel.') : '') +
+    (r.carruselEnlazado ? insigniaEnlace('carrusel', 'Este post está enlazado con su carrusel.') : '') +
+    (r.historiaEnlazada ? insigniaEnlace('historia', 'Esta ficha está enlazada con su historia.') : '')
+  return (
+    (proyecto ? tag('Proyecto') : ocultarEstado ? '' : tag(r.estado)) +
+    (r.reelEnlazado ? tag('Reel') : r.reel ? tag('Reel', 'Marcada para crear un reel.') : '') +
+    (r.carruselEnlazado ? tag('Carrusel') : r.carrusel ? tag('Carrusel', 'Marcada para crear un carrusel.') : '') +
+    (r.historia ? tag('Historia') : '') +
+    (enlaces ? `<span class="enlaces">${enlaces}</span>` : '') +
+    (r.reservada ? tag('Reservado') : '')
+  )
+}
 function card(r, selection = false) {
   const pick = selection && selecting,
     chosen = selected.has(r.id)
@@ -131,7 +206,7 @@ function card(r, selection = false) {
    <span class="media">${r.imagen ? `<img loading="lazy" alt="" src="/imagen/${r.id}">` : ico('book-open')}
    ${pick ? `<span class="pickmark">${ico('check')}</span>` : ''}</span>
    <span class="cardbody"><strong>${esc(r.titulo)}</strong>${resumen(r)}
-   <span class="row">${tag(r.estado)}${r.reservada ? tag('Reservado') : ''}<time title="${r.fecha ? 'Publicación' : 'Ingreso a la biblioteca'}">${date(r.fecha || r.descarga)}</time></span></span>
+   <span class="row">${etiquetas(r, true)}<time title="${r.fecha ? 'Publicación' : 'Ingreso a la biblioteca'}">${date(r.fecha || r.descarga)}</time></span></span>
   </button>
   ${
     pick || !editable(r)
@@ -141,6 +216,68 @@ function card(r, selection = false) {
   }
   </article>`
 }
+function filterChoice(name, value, text, colors, checked = false) {
+  const type = name === 'tipo' ? 'checkbox' : 'radio'
+  const dots = colors.map((color) => `<span class="swatch" data-state="${color}"></span>`).join('')
+  return `<label class="tick"><input type="${type}" name="${name}" value="${value}" ${checked ? 'checked' : ''}>${text}${
+    dots ? `<span class="swatches" aria-hidden="true">${dots}</span>` : ''
+  }</label>`
+}
+function closeFilter(menu) {
+  menu.open = false
+  menu.querySelector('summary').focus()
+}
+function singleFilter(name, choices) {
+  const menu = $('#' + name)
+  const group = menu.querySelector('[role="radiogroup"]')
+  const output = $(`output[for="${name}"]`)
+  group.innerHTML = choices
+    .map(([value, text, ...colors]) => filterChoice(name, value, text, colors))
+    .join('')
+  const current = () => group.querySelector('input:checked')
+  function update() {
+    const choice = current()
+    output.value = choice ? choice.parentElement.textContent : 'Sin filtrar'
+    menu.classList.toggle('filtered', !!choice)
+  }
+  function clear() {
+    const choice = current()
+    if (choice) choice.checked = false
+    update()
+  }
+  group.onchange = () => {
+    update()
+    filterChange()
+  }
+  group.onclick = (e) => {
+    // Las flechas también generan clics, pero deben permitir recorrer el grupo.
+    if (e.target.matches('input') && e.detail) closeFilter(menu)
+  }
+  group.onkeydown = (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      e.target.click()
+      closeFilter(menu)
+    }
+  }
+  menu.querySelector('.filterReset').onclick = () => {
+    clear()
+    closeFilter(menu)
+    filterChange()
+  }
+  return { clear, value: () => current()?.value || '' }
+}
+const linkFilter = singleFilter('enlace', [
+  ['alguno', 'Con algún enlace'],
+  ['reel', 'Solo con reel', 'Reel'],
+  ['carrusel', 'Solo con carrusel', 'Carrusel'],
+  ['historia', 'Solo con historia', 'Historia'],
+  ['ambos', 'Reel e historia', 'Reel', 'Historia'],
+  ['reel-carrusel', 'Reel y carrusel', 'Reel', 'Carrusel'],
+  ['carrusel-historia', 'Carrusel e historia', 'Carrusel', 'Historia'],
+  ['todos', 'Los tres enlaces', 'Reel', 'Carrusel', 'Historia'],
+])
+const tagFilter = singleFilter('etiqueta', ['Historia', 'Reel', 'Carrusel'].map((t) => [t, t, t]))
 function readTypes() {
   try {
     hiddenTypes = JSON.parse(localStorage.getItem('clipoteca:ocultos:' + shelf) || '[]').filter((x) =>
@@ -153,16 +290,15 @@ function readTypes() {
 }
 function typeControls() {
   const shown = tipos.filter((t) => !hiddenTypes.includes(t))
-  $('#tipo summary span').textContent =
+  $('#tiposVisibles').value =
     shown.length === 4 ? 'Todos los tipos' : shown.length === 1 ? shown[0] : shown.length + ' de 4 tipos'
   $('#tipo').classList.toggle('filtered', shown.length !== 4)
   $('#typeChoices').innerHTML = tipos
-    .map(
-      (
-        t,
-      ) => `<div class="row"><label class="tick"><input type="checkbox" value="${t}" ${shown.includes(t) ? 'checked' : ''}>${t}</label>
-  <button class="plain" data-only="${t}" aria-label="Mostrar solo ${t}">Solo</button></div>`,
-    )
+    .map((t) => {
+      const colors = ['Reel', 'Carrusel'].includes(t) ? [t] : []
+      return `<div class="row">${filterChoice('tipo', t, t, colors, shown.includes(t))}
+        <button class="plain" data-only="${t}" aria-label="Mostrar solo ${t}">Solo</button></div>`
+    })
     .join('')
 }
 function filterChange() {
@@ -185,11 +321,16 @@ $('#typeChoices').onchange = (e) => {
 }
 $('#allTypes').onclick = () => {
   applyTypes([])
-  $('#tipo').open = false
+  closeFilter($('#tipo'))
 }
-$('#reset').onclick = () => {
+function clearFilters() {
   $('#buscar').value = ''
   $('#estado').value = ''
+  linkFilter.clear()
+  tagFilter.clear()
+}
+$('#reset').onclick = () => {
+  clearFilters()
   applyTypes([])
 }
 for (const e of ['#buscar', '#estado']) $(e).oninput = filterChange
@@ -267,8 +408,13 @@ $('#pickAll').onchange = (e) => {
 async function library() {
   const seq = ++version
   const buscar = $('#buscar').value,
-    estado = $('#estado').value
-  const r = await api('lista', { buscar, estado, carpeta: shelf, ocultos: hiddenTypes, limit })
+    estado = $('#estado').value,
+    enlace = linkFilter.value(),
+    etiqueta = tagFilter.value()
+  $('output[for="estado"]').value = $('#estado').selectedOptions[0].textContent
+  const r = await api('lista', {
+    buscar, estado, enlace, etiqueta, carpeta: shelf, ocultos: hiddenTypes, limit,
+  })
   if (seq !== version) return
   for (const a of document.querySelectorAll('[data-shelf]')) {
     const key = a.dataset.shelf
@@ -276,7 +422,7 @@ async function library() {
     if (key === shelf) a.setAttribute('aria-current', 'page')
     else a.removeAttribute('aria-current')
   }
-  $('#filtered').hidden = !buscar.trim() && !estado && !hiddenTypes.length
+  $('#filtered').hidden = !buscar.trim() && !estado && !enlace && !etiqueta && !hiddenTypes.length
   $('#total').textContent = r.total === 1 ? '1 resultado' : r.total + ' resultados'
   const previous = new Map(visible.map((r) => [r.id, r.versionFicha]))
   visible = r.items
@@ -292,6 +438,20 @@ $('#more').onclick = () => {
 function closeMenus(except) {
   for (const menu of document.querySelectorAll('details[open]')) if (menu !== except) menu.open = false
 }
+document.addEventListener('toggle', (event) => {
+  const menu = event.target
+  if (menu.matches('.filterControl details[open]')) {
+    menu.querySelector('.popup').scrollIntoView({ block: 'nearest' })
+    return
+  }
+  if (!menu.matches('.cardActions[open]')) return
+  const popup = menu.querySelector('.popup')
+  const rect = menu.getBoundingClientRect()
+  const arriba = rect.top
+  const abajo = innerHeight - rect.bottom
+  menu.classList.toggle('abajo', arriba < popup.scrollHeight + 14 && abajo > arriba)
+  popup.style.maxHeight = `${Math.max(arriba, abajo) - 12}px`
+}, true)
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return
   const open = document.querySelector('details[open]')
@@ -311,6 +471,32 @@ async function chooseAction(btn) {
         : (view === 'descargar' ? recent : visible).filter((x) => 'card:' + x.id === source)
   closeMenus()
   if (!rows.length) return
+  if (Object.hasOwn(destinos, org)) {
+    const { id, versionFicha } = rows[0]
+    const { tipo, campo, mensaje } = destinos[org]
+    $('#tituloDestino').textContent = commands[org][1]
+    $('#avisoDestino').hidden = !rows[0][campo]
+    for (const opcion of document.querySelectorAll('#destino [data-clase]')) {
+      opcion.onclick = async () => {
+        $('#destino').close()
+        busy = true
+        try {
+          const result = await api('enlazar', { id, versionFicha, tipo, clase: opcion.dataset.clase })
+          if (result.cancelado) return
+          if (tabs.open && actual?.id === id) await detail(id)
+          await poll(true)
+          notify(mensaje)
+        } catch (e) {
+          notify(e.message)
+          await poll(true)
+        } finally {
+          busy = false
+        }
+      }
+    }
+    $('#destino').showModal()
+    return
+  }
   if (org === 'utilizado') {
     const { proyectos } = await api('detalle', { id: rows[0].id })
     $('#usageLabel').textContent =
@@ -360,6 +546,12 @@ async function organize(accion, rows, proyecto) {
     if (view === 'descargar') await preview()
     const plural = result.total === 1 ? '' : 's'
     const msg = {
+      historia: 'con etiqueta Historia',
+      quitarHistoria: 'sin etiqueta Historia',
+      reel: 'con etiqueta Reel',
+      quitarReel: 'sin etiqueta Reel',
+      carrusel: 'con etiqueta Carrusel',
+      quitarCarrusel: 'sin etiqueta Carrusel',
       liberar: 'sin reserva',
       utilizados: 'en Utilizados',
       restaurar: 'en Mis proyectos',
@@ -560,16 +752,19 @@ function queue(s) {
 }
 async function poll(force = false) {
   if (closed) return
+  const status = $('#status')
   let s
   try {
     s = await api('inicio', view === 'descargar' ? { lote } : {})
   } catch {
-    $('#status').textContent = 'Sin conexión'
-    $('#status').classList.add('off')
+    status.textContent = 'Sin conexión'
+    status.classList.add('off')
+    status.hidden = false
     return
   }
-  $('#status').textContent = s.ocupada ? 'Procesando' : 'Local'
-  $('#status').classList.remove('off')
+  status.hidden = !s.ocupada
+  status.textContent = s.ocupada ? 'Procesando' : ''
+  status.classList.remove('off')
   if (s.fallo) notify(s.fallo)
   const n = s.cola.filter((x) => ['Procesando', 'Pendiente'].includes(x.estado)).length
   $('#nq').textContent = n || ''
@@ -613,7 +808,7 @@ function tab(name) {
 }
 function projectLinks(r) {
   return r.proyecto
-    ? `<div class="assign"><strong>Proyecto asociado</strong><p>${esc(r.proyecto)}</p><div class="row"><button data-project="${r.id}">${ico('external-link')}Abrir en HyperFrames</button><button data-folder="${r.id}">${ico('folder-open')}Carpeta</button></div></div>`
+    ? `<div class="assign"><strong>${esProyecto(r) ? 'Proyecto de HyperFrames' : 'Proyecto asociado'}</strong><p>${esc(r.proyecto)}</p><div class="row"><button data-project="${r.id}">${ico('external-link')}Abrir en HyperFrames</button><button data-folder="${r.id}">${ico('folder-open')}Carpeta</button></div></div>`
     : ''
 }
 function options(arr, value) {
@@ -635,7 +830,7 @@ async function detail(id) {
   if (tabs.contains($('#toast'))) document.body.append($('#toast'))
   tabs.innerHTML = `<div class="top"><h2>${esc(r.titulo)}</h2><button class="close" aria-label="Cerrar">×</button></div>
  <div class="modal"><div>${big(r)}
- <div class="meta">${tag(r.estado)}${r.propia && !r.archivada ? 'Mis proyectos' : ''}${resumen(r)}${r.mosaico ? bytes(r.mosaico.bytes) : ''}</div>
+ <div class="meta">${etiquetas(r)}${resumen(r)}${r.mosaico ? bytes(r.mosaico.bytes) : ''}</div>
  <p>${r.fecha ? 'Publicación del ' + date(r.fecha) + ' · ' : ''}Guardada el ${date(r.descarga)}</p>
  <div class="meta">${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Instagram ${ico('arrow-up-right')}</a>` : ''}
  ${r.srt ? `<a href="/srt/${r.id}" download="${r.archivo}.srt">Descargar SRT ${ico('download')}</a>` : ''}</div>
@@ -647,7 +842,7 @@ async function detail(id) {
    r.origen !== 'Catálogo' && !r.tarea
      ? `<div class="assign"><strong>Estado</strong>
  ${r.reservada ? '<p>Reservada para producción. Podés liberar la reserva sin cambiar el estado.</p>' : ''}
- ${r.propia && !r.archivada ? '<p>Si cambiás el estado, la ficha saldrá de Mis proyectos y pasará a la categoría elegida.</p>' : ''}
+ ${esProyecto(r) ? '<p>Si cambiás el estado, la ficha saldrá de Mis proyectos y pasará a la categoría elegida.</p>' : ''}
  <div class="row"><select id="nuevo" aria-label="Estado de la ficha">${options(Array.from($('#estado').options, (o) => o.value).filter(Boolean), r.estado)}</select><button id="save">Guardar</button></div>
  <div class="row"><select id="project" aria-label="Proyecto asociado"><option value="">Elegí un proyecto</option>${options(r.proyectos, r.proyecto)}</select></div></div>`
      : ''
@@ -693,7 +888,7 @@ async function detail(id) {
   tabs.scrollTop = 0
 }
 function compareCard(r) {
-  return `<div>${big(r)}<div class="row">${button(r.id, r.titulo)}${tag(r.estado)}</div><p>${esc(r.proyecto ? 'Proyecto · ' + r.proyecto : cuenta(r))}</p>
+  return `<div>${big(r)}<div class="row">${button(r.id, r.titulo)}${tag(esProyecto(r) ? 'Proyecto' : r.estado)}</div><p>${esc(r.proyecto ? 'Proyecto · ' + r.proyecto : cuenta(r))}</p>
  <div class="prose">${esc([r.descripcion, r.guion, r.transcripcion, ...r.placas.map((x) => x.ocr)].filter(Boolean).join('\n\n'))}</div></div>`
 }
 let position = 0
@@ -792,7 +987,7 @@ document.addEventListener('click', async (ev) => {
   const d = btn.dataset
   if (d.only) {
     applyTypes(tipos.filter((t) => t !== d.only))
-    $('#tipo').open = false
+    closeFilter($('#tipo'))
     return
   }
   if (d.pick) {
@@ -869,10 +1064,11 @@ async function route() {
   if (view === 'biblioteca') {
     const next =
       folder === 'archivados' ? 'utilizados' : Object.hasOwn(names, folder) ? folder : defaultShelf
-    $('#estado').hidden = next !== 'proyectos'
+    $('#filtroEstado').hidden = next !== 'proyectos'
+    $('#filtroEtiqueta').hidden = next === 'referencias'
+    $('#filtroEnlace').hidden = next === 'referencias'
     if (shelf !== next) {
-      $('#buscar').value = ''
-      $('#estado').value = ''
+      clearFilters()
       limit = 36
     }
     shelf = next

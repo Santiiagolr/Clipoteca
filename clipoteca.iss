@@ -18,6 +18,7 @@ DisableProgramGroupPage=yes
 DisableDirPage=yes
 WizardStyle=modern
 SetupIconFile=.cache\setup\Clipoteca.ico
+LicenseFile=LICENSE
 OutputDir=dist
 OutputBaseFilename=Clipoteca-Setup-{#AppVersion}-x64
 UninstallDisplayIcon={app}\Clipoteca.exe

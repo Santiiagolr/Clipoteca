@@ -7,6 +7,8 @@
 !/package-lock.json
 !/desktop.cjs
 !/icon.svg
+!/icon-windows.svg
+!/icon-windows.mjs
 !/index.html
 !/ui.js
 !/estilo.css

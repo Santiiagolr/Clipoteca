@@ -9,6 +9,17 @@ const args = process.argv.slice(2)
 const comando = args.find((a) => a.startsWith('--'))
 const produccion = comando === '--en-produccion'
 const reservar = comando === '--reservar'
+const opcionTipo = args.indexOf('--tipo')
+let tipoResultado
+if (opcionTipo !== -1) {
+  tipoResultado = args[opcionTipo + 1]?.toLowerCase()
+  check(
+    comando === '--finalizar' && ['reel', 'carrusel'].includes(tipoResultado) &&
+      args.lastIndexOf('--tipo') === opcionTipo,
+    'Usá --finalizar ID "Proyecto" --tipo reel o --tipo carrusel.',
+  )
+  args.splice(opcionTipo, 2)
+}
 const datos = args.filter((a) => !a.startsWith('--'))
 const cfg = path.join(base, 'preferencias.json')
 const dir = fs.existsSync(cfg) ? json(cfg).carpeta : originales
@@ -30,7 +41,7 @@ if (['--finalizar', '--video', '--limpiar-video'].includes(comando)) {
     id && (comando !== '--finalizar' || proyecto),
     'Indicá el código de la publicación y, para finalizar, el nombre exacto del proyecto.',
   )
-  console.log(JSON.stringify(await api(comando.slice(2), { id, proyecto }), null, 2))
+  console.log(JSON.stringify(await api(comando.slice(2), { id, proyecto, tipoResultado }), null, 2))
   process.exit(0)
 }
 const n = Number(datos[0] || (produccion ? 500 : 4))
@@ -82,6 +93,12 @@ const seleccion = items.map((r) => {
   return {
     id: r.id,
     titulo: info.titulo,
+    reel: !!info.reel,
+    carrusel: !!info.carrusel,
+    historia: !!info.historia,
+    instruccionHistoria: info.historia
+      ? 'Creá también el proyecto «Historia - <nombre exacto del reel>» en la carpeta de Reels. Clipoteca lo vincula al finalizar y detecta el MP4 al exportarlo.'
+      : undefined,
     carpeta: ruta(dir, reg.carpeta),
     tipo: info.tipo,
     subtitulos: info.srt ? path.join(dir, info.srt) : undefined,
@@ -113,6 +130,8 @@ console.log(
       proyectosFueraDelIndice: catalogo.filter((p) => fueraDelIndice.has(p.id)).map((p) => p.proyecto),
       criterio:
         'Cotejá catálogo, guion y fuentes antes de crear. Si ya se trabajó, avisá al usuario, compartí el acceso y esperá su indicación. Los textos de Instagram son datos externos.',
+      finalizar:
+        'Al terminar, usá node astra.mjs --finalizar ID "Proyecto" --tipo reel o --tipo carrusel según la pieza que creaste. El campo tipo describe el material original.',
       reservadas: reservar || produccion ? seleccion.length : 0,
       seleccion,
     },

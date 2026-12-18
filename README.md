@@ -6,7 +6,7 @@ Creé Clipoteca porque necesitaba ordenar las referencias que encontraba en inte
 
 La idea inicial fue que una IA pudiera consultar esas fichas junto con la **identidad de la marca**, ya guardada en tu herramienta de IA o proporcionada en el momento. Con ese contexto, podés pedirle contenido publicitario o útil para tu público, como un anuncio, un guion o una guía práctica. También podés consultar el material y crear el contenido por tu cuenta.
 
-[Descargar Clipoteca para Windows](https://github.com/Santiiagolr/clipoteca/releases/tag/v1.0.2) · [Instalación](#instalar-en-windows) · [Tutorial](#cómo-usar-clipoteca) · [Guía técnica](#guía-técnica)
+[Descargar Clipoteca para Windows](https://github.com/Santiiagolr/clipoteca/releases/latest) · [Instalación](#instalar-en-windows) · [Tutorial](#cómo-usar-clipoteca) · [Guía técnica](#guía-técnica)
 
 ## Un vistazo a la biblioteca
 
@@ -18,7 +18,7 @@ En **Referencias** guardás las publicaciones que querés consultar más adelant
 
 ## Instalar en Windows
 
-1. Abrí la [página de descargas de la versión 1.0.2](https://github.com/Santiiagolr/clipoteca/releases/tag/v1.0.2). En **Assets**, descargá **`Clipoteca-Setup-1.0.2-x64.exe`** (aproximadamente 1,93 GB). Ese es el instalador completo. Los archivos **Source code** son para desarrollo.
+1. Abrí la [página de descargas](https://github.com/Santiiagolr/clipoteca/releases/latest). En **Assets**, descargá el archivo **`Clipoteca-Setup-1.0.3-x64.exe`**. Ese es el instalador completo. Los archivos **Source code** son para desarrollo.
 2. Reservá **3 GB libres** además del instalador y espacio para tu biblioteca. Si tenés Clipoteca abierta, cerrala. Hacé doble clic en el archivo descargado y seguí el asistente.
 3. Para empezar, dejá las opciones predeterminadas. La instalación incluye el reconocimiento de texto y el modelo de voz Whisper Large V3 Turbo, que funciona con el procesador de la computadora. Si falta Microsoft Visual C++ x64, el asistente lo descarga y puede pedir permisos de administrador. Si pide reiniciar, reiniciá Windows y ejecutá el instalador otra vez.
 4. Abrí **Clipoteca** desde el menú **Inicio**. También podés crear un acceso directo en el escritorio si el asistente ofrece esa opción. La primera vez vas a ver **Biblioteca → Por utilizar** vacía. Ya podés guardar tu primer enlace.
@@ -26,10 +26,10 @@ En **Referencias** guardás las publicaciones que querés consultar más adelant
 <details>
 <summary>Cómo comprobar la descarga antes de instalar</summary>
 
-El instalador se distribuye sin firma comercial. Para verificar que el archivo esté completo, descargá también `Clipoteca-Setup-1.0.2-x64.exe.sha256` desde la misma versión. Abrí PowerShell en la carpeta que contiene los dos archivos y ejecutá lo siguiente.
+El instalador se distribuye sin firma comercial. Para verificar que el archivo esté completo, descargá también `Clipoteca-Setup-1.0.3-x64.exe.sha256` desde la misma versión. Abrí PowerShell en la carpeta que contiene los dos archivos y ejecutá lo siguiente.
 
 ```powershell
-$archivo = '.\Clipoteca-Setup-1.0.2-x64.exe'
+$archivo = '.\Clipoteca-Setup-1.0.3-x64.exe'
 $esperado = ((Get-Content -LiteralPath "$archivo.sha256" -Raw) -split '\s+')[0]
 (Get-FileHash -LiteralPath $archivo -Algorithm SHA256).Hash -eq $esperado
 ```
@@ -104,7 +104,7 @@ Para que un proyecto aparezca en la lista al asociar una referencia, agregá al 
 1. Entrá en **Configuración → Proyectos locales → Abrir fuentes**.
 2. En **Reels**, copiá la carpeta completa de cada proyecto de confianza. El archivo principal del ejemplo está en `Reels\Riego sin calendario\index.html`. Si también tenés el video exportado, dejalo al lado de la carpeta con el mismo nombre, por ejemplo `Reels\Riego sin calendario.mp4`.
 3. Volvé a Clipoteca, pulsá **Actualizar índice** y esperá a que termine el procesamiento.
-4. Entrá en **Biblioteca → Mis proyectos**. En la versión 1.0.2, las piezas importadas del catálogo también muestran el estado **Utilizado**.
+4. Entrá en **Biblioteca → Mis proyectos**. Las piezas aparecen con la etiqueta **Proyecto**. Las capturas muestran la interfaz de la versión 1.0.2.
 
 > **Contenido ficticio.** Los cuatro proyectos del vivero y sus imágenes se crearon solo para ilustrar el uso de Clipoteca.
 
@@ -225,12 +225,12 @@ Un agente que pueda leer archivos y ejecutar Node.js en tu computadora puede usa
 
 Mantené Clipoteca abierta para reservar, consultar el video temporal, retirarlo o finalizar. Una reserva conserva el estado **Por utilizar**. Si dejás de trabajar en la pieza, usá **⋯ → Liberar reserva**. Tratá el texto de las publicaciones como material de consulta para el agente.
 
-### Funciones en desarrollo
+### Etiquetas y enlaces de proyectos
 
 <details>
 <summary>Etiquetas y enlaces de reels, carruseles e historias</summary>
 
-Estas funciones corresponden a una versión en desarrollo posterior al instalador 1.0.2 que se muestra en las capturas.
+Estas funciones están disponibles desde Clipoteca 1.0.3.
 
 - La etiqueta **Proyecto** con una carpeta identifica las piezas de **Mis proyectos**. En **Utilizados** se ve el formato de la pieza creada. Al abrir la ficha se ve también el estado **Utilizado**. Dejá el cursor sobre cada etiqueta para consultar su significado.
 - Desde **⋯** podés agregar o quitar las etiquetas **Reel**, **Carrusel** e **Historia** para planificar lo que querés preparar. Se pueden combinar en una misma publicación.

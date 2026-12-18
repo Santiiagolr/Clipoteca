@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import sharp from 'sharp'
 import { sha, atomic, check, mkdir, json, now, originales, enlaces } from './util.mjs'
 import { comparar } from './similitud.mjs'
-import { historicos, proyectos } from './catalogo.mjs'
+import { historicos, proyectos, historiasLocales } from './catalogo.mjs'
 import { procesar } from './procesar.mjs'
 import { stopOCR } from './imagen.mjs'
 
@@ -21,12 +21,20 @@ export const defaults = {
   edge: false,
 }
 export const estados = ['Utilizado', 'Por utilizar', 'Referencia']
+export const accionesEtiqueta = new Map([
+  ['historia', 'historia'], ['quitarHistoria', 'historia'],
+  ['reel', 'reel'], ['quitarReel', 'reel'],
+  ['carrusel', 'carrusel'], ['quitarCarrusel', 'carrusel'],
+])
 const short = (r) => ({
   id: r.id,
   titulo: r.titulo,
   autor: r.autor,
   tipo: r.tipo,
   proyecto: r.proyecto,
+  historia: !!r.historia,
+  reel: !!r.reel,
+  carrusel: !!r.carrusel,
   fecha: r.fecha,
   descarga: r.descarga,
   duracion: r.duracion,
@@ -56,6 +64,37 @@ export const contadores = () => ({
 })
 export const ubicacion = (row) => (row.propia && !row.archivada ? 'proyectos' : porEstado[row.estado])
 const organizacion = (row) => ({ archivada: !!row.archivada, propia: !!row.propia })
+// El catálogo también contiene material de origen guardado en Utilizados.
+const esProyecto = (row) => ubicacion(row) === 'proyectos'
+function tipoPorNombre(proyecto) {
+  if (proyecto.startsWith('Historia - ')) return 'historia'
+  if (proyecto.startsWith('Carrusel - ')) return 'carrusel'
+  return 'reel'
+}
+function enlacesFicha(row, datos, manuales, conHistoria) {
+  // El tipo del post de origen no determina qué pieza se creó a partir de él.
+  const post = !esProyecto(row)
+  const resultado =
+    post && row.estado === 'Utilizado' && datos.proyecto
+      ? datos.tipoResultado ?? tipoPorNombre(datos.proyecto)
+      : null
+  const enlazado = (tipo) => post && (resultado === tipo || manuales.includes(tipo))
+  return {
+    reelEnlazado: enlazado('reel'),
+    carruselEnlazado: enlazado('carrusel'),
+    historiaEnlazada: conHistoria || enlazado('historia'),
+  }
+}
+const filtrosEnlace = {
+  alguno: (r, c, h) => r || c || h,
+  reel: (r, c, h) => r && !c && !h,
+  carrusel: (r, c, h) => !r && c && !h,
+  historia: (r, c, h) => !r && !c && h,
+  ambos: (r, c, h) => r && !c && h,
+  'reel-carrusel': (r, c, h) => r && c && !h,
+  'carrusel-historia': (r, c, h) => !r && c && h,
+  todos: (r, c, h) => r && c && h,
+}
 const parVisible = 'a IN (SELECT id FROM refs WHERE archivada=0)'
 
 export class Biblioteca {
@@ -79,10 +118,23 @@ export class Biblioteca {
     this.db.exec(
       'CREATE TABLE IF NOT EXISTS refs(id TEXT PRIMARY KEY,archivo TEXT UNIQUE COLLATE NOCASE, entrada TEXT NOT NULL,estado TEXT NOT NULL,paso TEXT,progreso INTEGER,datos TEXT,creada TEXT,actualizada TEXT,pendiente INTEGER DEFAULT 0);' +
         'CREATE TABLE IF NOT EXISTS pares(a TEXT REFERENCES refs(id),b TEXT REFERENCES refs(id),detalle TEXT,decision TEXT,PRIMARY KEY(a,b));CREATE INDEX IF NOT EXISTS inverso ON pares(b);CREATE INDEX IF NOT EXISTS cola ON refs(estado);' +
-        'CREATE TABLE IF NOT EXISTS eventos(id TEXT,fecha TEXT,detalle TEXT);',
+        'CREATE TABLE IF NOT EXISTS eventos(id TEXT,fecha TEXT,detalle TEXT);' +
+        'CREATE TABLE IF NOT EXISTS historias(proyecto TEXT PRIMARY KEY, historia TEXT NOT NULL, editable TEXT, video TEXT, reel TEXT, CHECK(editable IS NOT NULL OR video IS NOT NULL));',
     )
     // La carpeta y el archivo son independientes del estado de producción.
     this.transaction(() => {
+      // SQLite requiere reconstruir la tabla para ampliar el CHECK de tipos.
+      const enlaces = this.get("SELECT sql FROM sqlite_master WHERE type='table' AND name='enlaces_post'")
+      const migrarEnlaces = enlaces && !enlaces.sql.includes("'carrusel'")
+      if (migrarEnlaces) this.db.exec('ALTER TABLE enlaces_post RENAME TO enlaces_post_anterior')
+      this.db.exec(`CREATE TABLE IF NOT EXISTS enlaces_post(
+        post TEXT NOT NULL REFERENCES refs(id) ON DELETE CASCADE,
+        tipo TEXT NOT NULL CHECK(tipo IN ('reel','historia','carrusel')),
+        ruta TEXT NOT NULL, PRIMARY KEY(post,tipo)
+      )`)
+      if (migrarEnlaces)
+        this.db.exec(`INSERT INTO enlaces_post(post,tipo,ruta) SELECT post,tipo,ruta FROM enlaces_post_anterior;
+          DROP TABLE enlaces_post_anterior;`)
       const columns = this.all('PRAGMA table_info(refs)').map((c) => c.name)
       if (!columns.includes('archivada'))
         this.db.exec('ALTER TABLE refs ADD COLUMN archivada INTEGER NOT NULL DEFAULT 0')
@@ -127,6 +179,7 @@ export class Biblioteca {
   }
   sincronizar() {
     const errores = []
+    this.actualizarHistorias()
     for (const r of this.all('SELECT id FROM refs WHERE pendiente=1 AND datos IS NOT NULL')) {
       try {
         this.exportar(r.id)
@@ -260,6 +313,7 @@ export class Biblioteca {
     return { items, repetidos, orden, total: orden.length }
   }
   importar(fuentes = historicos()) {
+    if (fuentes.some((ref) => ref.proyecto?.startsWith('Historia - '))) this.actualizarHistorias()
     let total = 0
     for (const ref of fuentes) {
       const row = this.get('SELECT entrada,tarea FROM refs WHERE id=?', ref.id)
@@ -391,6 +445,10 @@ export class Biblioteca {
       if (webp) await sharp(webp).raw().toBuffer()
       signal.throwIfAborted()
       const estado = datos.proyecto ? 'Utilizado' : row.estado
+      const previa = parse(row.datos)
+      for (const etiqueta of ['historia', 'reel', 'carrusel']) {
+        if (previa?.[etiqueta]) datos[etiqueta] = true
+      }
       datos.carpeta = preparar(this.dir, {
         ...datos,
         archivo,
@@ -398,7 +456,7 @@ export class Biblioteca {
         archivada: row.archivada,
         propia: row.propia,
         reservada: row.reservada,
-        carpeta: parse(row.datos)?.carpeta,
+        carpeta: previa?.carpeta,
       })
       if (webp) {
         const file = ruta(this.dir, datos.carpeta, imagen)
@@ -428,6 +486,7 @@ export class Biblioteca {
           now(),
           id,
         )
+        if (datos.proyecto) this.vincularHistoria(datos.proyecto, afectados)
         for (const x of similar) {
           const [a, b] = datos.origen === 'Catálogo' ? [x.id, id] : [id, x.id]
           if (this.get('SELECT 1 FROM pares WHERE a=? AND b=?', b, a)) continue
@@ -467,8 +526,71 @@ export class Biblioteca {
       this.activo = null
     }
   }
+  // Las ubicaciones quedan en SQLite. Las fichas sólo comparten la marca y el vínculo.
+  registrarHistoria(vinculo) {
+    const { proyecto, historia, editable, video, reel } = vinculo
+    const previo = this.get('SELECT * FROM historias WHERE proyecto=?', proyecto)
+    if (previo && previo.editable === editable && previo.video === video && previo.reel === reel)
+      return false
+    this.run(
+      `INSERT INTO historias(proyecto,historia,editable,video,reel) VALUES(?,?,?,?,?)
+       ON CONFLICT(proyecto) DO UPDATE SET editable=excluded.editable,video=excluded.video,reel=excluded.reel`,
+      proyecto,
+      historia,
+      editable,
+      video,
+      reel,
+    )
+    return !previo
+  }
+  vincularHistoria(proyecto, afectados) {
+    const [vinculo] = historiasLocales([proyecto])
+    const nueva = vinculo && this.registrarHistoria(vinculo)
+    this.sincronizarHistoria(proyecto, afectados, nueva ? true : undefined, nueva)
+  }
+  actualizarHistorias() {
+    const nombres = this.all(
+      "SELECT DISTINCT json_extract(datos,'$.proyecto') proyecto FROM refs WHERE estado='Utilizado' AND datos IS NOT NULL",
+    ).map((r) => r.proyecto)
+    if (!nombres.length) return
+    const vinculos = historiasLocales(nombres)
+    if (!vinculos.length) return
+    const afectados = new Set()
+    this.transaction(() => {
+      for (const vinculo of vinculos) {
+        if (this.registrarHistoria(vinculo))
+          this.sincronizarHistoria(vinculo.proyecto, afectados, true, true)
+      }
+      for (const id of afectados) this.run('UPDATE refs SET pendiente=1 WHERE id=?', id)
+    })
+    // sincronizar() reintenta los archivos pendientes si están en uso.
+    for (const id of afectados) {
+      try {
+        this.exportar(id)
+      } catch {
+        this.errorCarpetas = 'No se pudo actualizar una ficha de Historia. Usá Sincronizar carpetas.'
+      }
+    }
+  }
+  sincronizarHistoria(proyecto, afectados, valor, nuevoEnlace = false) {
+    const fichas = this.all(
+      "SELECT id,datos FROM refs WHERE json_extract(datos,'$.proyecto')=?",
+      proyecto,
+    ).map(({ id, datos }) => ({ id, datos: parse(datos) }))
+    // Al vincular una ficha, conservar la marca de cualquiera de las dos partes.
+    const historia = valor ?? fichas.some((f) => f.datos.historia)
+    for (const { id, datos } of fichas) {
+      // Actualizar Ficha.json también cuando ya tenía la marca manual.
+      if (nuevoEnlace) afectados.add(id)
+      if (!!datos.historia === historia) continue
+      datos.historia = historia
+      this.run('UPDATE refs SET datos=? WHERE id=?', asJson(datos), id)
+      afectados.add(id)
+    }
+  }
   versionFicha(row) {
     // No aceptar una selección de otra biblioteca, ni una ficha que haya cambiado en otra pestaña.
+    const datos = parse(row.datos)
     return sha(
       asJson([
         this.dir,
@@ -478,6 +600,11 @@ export class Biblioteca {
         row.estado,
         row.tarea,
         row.reservada,
+        !!datos?.historia,
+        !!datos?.reel,
+        !!datos?.carrusel,
+        datos?.proyecto,
+        datos?.tipoResultado,
         row.archivada,
         row.propia,
       ]),
@@ -520,6 +647,7 @@ export class Biblioteca {
       [
         'estado',
         'archivar',
+        ...accionesEtiqueta.keys(),
         'utilizados',
         'restaurar',
         'proyectos',
@@ -540,6 +668,11 @@ export class Biblioteca {
     check(ids.size === fichas.length, 'La selección contiene fichas repetidas.')
     if (accion === 'estado') {
       check(estados.includes(cambio.estado), 'Estado inválido.')
+      if (cambio.tipoResultado !== undefined)
+        check(
+          cambio.estado === 'Utilizado' && ['reel', 'carrusel'].includes(cambio.tipoResultado),
+          'Indicá reel o carrusel como tipo de resultado.',
+        )
       if (cambio.estado === 'Utilizado')
         check(
           proyectos().some((r) => r.proyecto === cambio.proyecto),
@@ -547,6 +680,8 @@ export class Biblioteca {
         )
     }
     const afectados = new Set()
+    const etiqueta = accionesEtiqueta.get(accion)
+    if (etiqueta) check(ids.size === 1, 'Elegí una ficha para cambiar la etiqueta.')
     this.transaction(() => {
       for (const { id, versionFicha } of fichas) {
         const row = this.get('SELECT * FROM refs WHERE id=?', id)
@@ -563,6 +698,18 @@ export class Biblioteca {
           !row.pendiente,
           'Hay archivos pendientes de sincronización. Revisá la carpeta y reintentá desde Configuración.',
         )
+        if (etiqueta) {
+          const agregar = accion === etiqueta
+          check(!agregar || ubicacion(row) !== 'referencias', 'Elegí una ficha en producción o utilizada.')
+          if (etiqueta === 'historia' && datos.proyecto)
+            this.sincronizarHistoria(datos.proyecto, afectados, agregar)
+          else {
+            datos[etiqueta] = agregar
+            this.run('UPDATE refs SET datos=? WHERE id=?', asJson(datos), id)
+            afectados.add(id)
+          }
+          continue
+        }
         if (accion === 'producir' || accion === 'liberar') {
           check(
             !row.archivada &&
@@ -615,7 +762,14 @@ export class Biblioteca {
               datos.carpeta && fs.existsSync(ruta(this.dir, datos.carpeta, 'Ficha.json')),
               'Usá Sincronizar carpetas antes de cambiar el estado.',
             )
-            datos.proyecto = cambio.estado === 'Utilizado' ? cambio.proyecto : null
+            if (cambio.estado === 'Utilizado') {
+              const previo = datos.proyecto === cambio.proyecto ? datos.tipoResultado : undefined
+              datos.tipoResultado = cambio.tipoResultado ?? previo ?? tipoPorNombre(cambio.proyecto)
+              datos.proyecto = cambio.proyecto
+            } else {
+              datos.proyecto = null
+              delete datos.tipoResultado
+            }
             this.run(
               "UPDATE refs SET datos=?,estado=?,paso='Lista',propia=?,archivada=0,reservada=0 WHERE id=?",
               asJson(datos),
@@ -649,6 +803,8 @@ export class Biblioteca {
           afectados.add(id)
         }
       }
+      if (accion === 'estado' && cambio.estado === 'Utilizado')
+        this.vincularHistoria(cambio.proyecto, afectados)
       for (const key of afectados) this.run('UPDATE refs SET pendiente=1 WHERE id=?', key)
     })
     if (eliminar) this.vaciarPurgas()
@@ -666,9 +822,48 @@ export class Biblioteca {
     )
     return { total: ids.size, limpiezaPendiente: this.pendientesLimpieza }
   }
+  verificarEnlace({ id, versionFicha, tipo, clase }) {
+    check(['reel', 'historia', 'carrusel'].includes(tipo), 'Tipo de enlace inválido.')
+    check(['archivo', 'carpeta'].includes(clase), 'Elegí archivo o carpeta.')
+    const row = this.get('SELECT * FROM refs WHERE id=?', id)
+    check(row?.datos && this.versionFicha(row) === versionFicha, 'La ficha cambió. Volvé a elegirla.')
+    check(!esProyecto(row), 'Elegí un post para enlazar.')
+    check(!['Pendiente', 'Procesando'].includes(row.tarea), 'Esperá a que termine el procesamiento.')
+    check(!row.pendiente, 'Usá Sincronizar carpetas antes de enlazar.')
+  }
+  enlazar(solicitud, destino) {
+    const { id, tipo, clase } = solicitud
+    check(typeof destino === 'string' && path.isAbsolute(destino), 'Ubicación inválida.')
+    let stat
+    try {
+      stat = fs.statSync(destino)
+    } catch {
+      throw Error('No se puede acceder a la ubicación seleccionada.')
+    }
+    check(
+      clase === 'archivo' ? stat.isFile() : stat.isDirectory(),
+      'La ubicación no corresponde al tipo seleccionado.',
+    )
+    this.transaction(() => {
+      // La ficha puede cambiar mientras el explorador está abierto.
+      this.verificarEnlace(solicitud)
+      this.run(
+        `INSERT INTO enlaces_post(post,tipo,ruta) VALUES(?,?,?)
+         ON CONFLICT(post,tipo) DO UPDATE SET ruta=excluded.ruta`,
+        id, tipo, path.normalize(destino),
+      )
+      this.run('UPDATE refs SET actualizada=?,pendiente=1 WHERE id=?', now(), id)
+    })
+    try {
+      this.exportar(id)
+    } catch {
+      throw Error('Enlace guardado. Usá Sincronizar carpetas para actualizar la ficha.')
+    }
+  }
   detail(id) {
     const r = this.get('SELECT * FROM refs WHERE id=?', id)
     check(r?.datos, 'La referencia todavía no está lista.')
+    const datos = parse(r.datos)
     const similares = this.all('SELECT a,b,detalle,decision FROM pares WHERE a=? OR b=?', id, id).map(
       (p) => {
         const other = p.a === id ? p.b : p.a
@@ -685,7 +880,13 @@ export class Biblioteca {
       },
     )
     return {
-      ...parse(r.datos),
+      ...datos,
+      ...enlacesFicha(
+        r,
+        datos,
+        this.all('SELECT tipo FROM enlaces_post WHERE post=?', id).map((e) => e.tipo),
+        !!datos.proyecto && !!this.get('SELECT 1 FROM historias WHERE proyecto=?', datos.proyecto),
+      ),
       ...organizacion(r),
       estado: r.estado,
       tarea: r.tarea,
@@ -732,11 +933,14 @@ export class Biblioteca {
     })
     for (const id of afectados) this.exportar(id)
   }
-  estado(id, estado, proyecto, versionFicha = this.detail(id).versionFicha) {
-    return this.organizar('estado', [{ id, versionFicha }], false, { estado, proyecto })
+  estado(id, estado, proyecto, versionFicha = this.detail(id).versionFicha, tipoResultado) {
+    return this.organizar('estado', [{ id, versionFicha }], false, { estado, proyecto, tipoResultado })
   }
   lista({
     buscar = '',
+    soloHistoria = false,
+    etiqueta = '',
+    enlace = '',
     estado = '',
     tipo = '',
     ocultos = [],
@@ -746,9 +950,17 @@ export class Biblioteca {
   } = {}) {
     const q = norm(buscar.trim())
     const result = []
+    const manuales = new Map()
+    for (const { post, tipo } of this.all('SELECT post,tipo FROM enlaces_post')) {
+      if (!manuales.has(post)) manuales.set(post, [])
+      manuales.get(post).push(tipo)
+    }
+    const enlazados = new Set(this.all('SELECT proyecto FROM historias').map((r) => r.proyecto))
     const carpetas = contadores()
     if (carpeta === 'archivados') carpeta = 'utilizados'
     const recientes = carpeta === 'recientes'
+    check(enlace === '' || Object.hasOwn(filtrosEnlace, enlace), 'Filtro de enlace inválido.')
+    check(['', 'Historia', 'Reel', 'Carrusel'].includes(etiqueta), 'Filtro de etiqueta inválido.')
     check((recientes || Object.hasOwn(carpetas, carpeta)) && Array.isArray(ocultos), 'Filtro inválido.')
     for (const r of this.all(
       'SELECT id,creada,actualizada,estado,tarea,reservada,archivada,propia,datos FROM refs WHERE datos IS NOT NULL ORDER BY rowid DESC',
@@ -758,7 +970,14 @@ export class Biblioteca {
       if (recientes ? r.archivada || r.propia : scope !== carpeta) continue
       if (estado && estado !== r.estado) continue
       const d = parse(r.datos)
+      if ((soloHistoria || etiqueta === 'Historia') && !d.historia) continue
       if ((tipo && tipo !== d.tipo) || ocultos.includes(d.tipo)) continue
+      const { reelEnlazado, carruselEnlazado, historiaEnlazada } = enlacesFicha(
+        r, d, manuales.get(r.id) || [], enlazados.has(d.proyecto),
+      )
+      if (etiqueta === 'Reel' && !d.reel && !reelEnlazado) continue
+      if (etiqueta === 'Carrusel' && !d.carrusel && !carruselEnlazado) continue
+      if (enlace && !filtrosEnlace[enlace](reelEnlazado, carruselEnlazado, historiaEnlazada)) continue
       if (
         q &&
         !norm(
@@ -777,6 +996,9 @@ export class Biblioteca {
         continue
       result.push({
         ...short(d),
+        reelEnlazado,
+        carruselEnlazado,
+        historiaEnlazada,
         ...organizacion(r),
         estado: r.estado,
         tarea: r.tarea,

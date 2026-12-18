@@ -112,6 +112,9 @@ export function documentos(r) {
     r.url,
     'Código · ' + r.id,
     'Estado · ' + r.estado,
+    r.reel && 'Etiqueta · Reel',
+    r.carrusel && 'Etiqueta · Carrusel',
+    r.historia && 'Etiqueta · Historia',
     r.reservada && 'En producción',
     r.proyecto && 'Proyecto · ' + r.proyecto,
     r.duracion && 'Duración · ' + r.duracion + ' s',
@@ -172,7 +175,7 @@ export function guardar(dir, r) {
     if (hash !== previo) atomic(p, contenido)
     archivos[parte] = hash
   }
-  const { huellas, segmentos, versionFicha, tarea, ...info } = r
+  const { huellas, segmentos, versionFicha, tarea, reelEnlazado, carruselEnlazado, ...info } = r
   const huellaSRT = r.srt
     ? anterior.huellaSRT || sha(fs.readFileSync(ruta(dir, rel, subtitulo)))
     : undefined

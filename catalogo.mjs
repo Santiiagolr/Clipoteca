@@ -15,6 +15,64 @@ export function fuentes() {
 }
 export const folder = (name) => path.join(fuentes().reels, name)
 export const indiceProyectos = () => path.join(fuentes().notas, 'Reels y versiones.md')
+
+// HyperFrames agrega fecha y hora al exportar. No emparejar títulos por prefijo.
+export function historiasLocales(nombres) {
+  const proyectos = nombres.filter(
+    (n) => n && n !== '.' && n !== '..' && path.basename(n) === n && !n.startsWith('Historia - '),
+  )
+  if (!proyectos.length) return []
+  const { reels, proyectos: config } = fuentes()
+  const resultado = []
+  const archivo = (file) => {
+    try {
+      const stat = fs.statSync(file, { throwIfNoEntry: false })
+      return stat?.isFile() && stat.size > 0 ? stat : null
+    } catch {
+      return null
+    }
+  }
+  const buscados = new Set(proyectos.flatMap((n) => [n, 'Historia - ' + n]))
+  const videos = new Map()
+  const carpetas = ['', 'Subidos', 'Reels', 'Reels/Reels Subidos', 'Historias', 'Historias/Historias Subidas']
+  for (const sub of carpetas) {
+    const dir = path.join(reels, sub)
+    let archivos
+    try {
+      archivos = allFiles(dir)
+    } catch {
+      continue // Una carpeta de exportación no disponible no debe bloquear la biblioteca.
+    }
+    for (const nombre of archivos) {
+      if (!/\.mp4$/i.test(nombre)) continue
+      const titulo = path.parse(nombre).name.replace(/ \d{4}-\d\d-\d\d \d\d\.\d\d(?:\.\d\d)?$/, '')
+      if (!buscados.has(titulo) && !buscados.has(titulo.replace(/ - Con voz propia$/, ''))) continue
+      const file = path.join(dir, nombre)
+      const stat = archivo(file)
+      if (stat && (!videos.has(titulo) || stat.mtimeMs > videos.get(titulo).fecha))
+        videos.set(titulo, { file, fecha: stat.mtimeMs })
+    }
+  }
+  const videoDe = (titulo) => {
+    const medio = config?.[titulo]?.medio
+    if (medio && /\.mp4$/i.test(medio) && archivo(medio)) return medio
+    const local = path.join(reels, titulo, titulo + '.mp4')
+    return (
+      videos.get(titulo)?.file ||
+      videos.get(titulo + ' - Con voz propia')?.file ||
+      (archivo(local) ? local : null)
+    )
+  }
+  for (const proyecto of proyectos) {
+    const historia = 'Historia - ' + proyecto
+    const editable = path.join(reels, historia, 'index.html')
+    const video = videoDe(historia)
+    const index = archivo(editable) ? editable : null
+    if (index || video)
+      resultado.push({ proyecto, historia, editable: index, video, reel: videoDe(proyecto) })
+  }
+  return resultado
+}
 export function accesoProyecto(name) {
   const dir = folder(name)
   check(

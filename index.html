@@ -6,12 +6,12 @@
     <title>Clipoteca</title>
     <link rel="stylesheet" href="/estilo.css" />
     <link rel="icon" href="/icon.svg" />
-    <script src="/ui.js" defer></script>
+    <script src="/ui.js" defer blocking="render"></script>
   </head>
   <body>
     <header>
       <div class="wrap head">
-        <a class="brand" href="#biblioteca"><img src="/icon.svg" alt="" /><span>Clipoteca</span></a>
+        <a class="brand" href="#biblioteca"><span>Clipoteca</span></a>
         <nav aria-label="Principal">
           <a href="#descargar"
             ><img class="ico" src="/icons/arrow-down-to-line.svg" alt="" />Descargar <b id="nq"></b
@@ -22,7 +22,10 @@
           ></a>
           <a href="#configuracion"><img class="ico" src="/icons/settings.svg" alt="" />Configuración</a>
         </nav>
-        <span class="online" id="status">Local</span>
+        <div class="headTools">
+          <span class="online" id="status" hidden></span>
+          <button type="button" id="themeToggle" aria-label="Cambiar a tema oscuro"></button>
+        </div>
       </div>
     </header>
     <main class="wrap">
@@ -60,23 +63,61 @@
               placeholder="Buscar por tema, cuenta o texto…"
               aria-label="Buscar referencias"
           /></label>
-          <details id="tipo" class="dropdown">
-            <summary>
-              <img class="ico" src="/icons/list-filter.svg" alt="" /><span>Todos los tipos</span
-              ><img class="ico" src="/icons/chevron-down.svg" alt="" />
-            </summary>
-            <div class="popup" id="types">
-              <strong>Tipos visibles</strong>
-              <div id="typeChoices"></div>
-              <button class="plain" id="allTypes">Mostrar todos</button>
+          <div class="filterControl" id="filtroEnlace" hidden>
+            <span>Filtra por enlace</span>
+            <details id="enlace" class="dropdown">
+              <summary class="filterIcon" aria-label="Filtra por enlace" title="Elegir enlaces">
+                <img class="ico" src="/icons/link-2.svg" alt="" />
+              </summary>
+              <div class="popup">
+                <strong>Enlaces</strong>
+                <div role="radiogroup" aria-label="Enlaces"></div>
+                <button class="plain filterReset">Sin filtrar</button>
+              </div>
+            </details>
+            <output for="enlace">Sin filtrar</output>
+          </div>
+          <div class="filterControl">
+            <span>Filtra por tipo</span>
+            <details id="tipo" class="dropdown">
+              <summary class="filterIcon" aria-label="Filtra por tipo" title="Elegir tipos visibles">
+                <img class="ico" src="/icons/list-filter.svg" alt="" />
+              </summary>
+              <div class="popup" id="types">
+                <strong>Tipos visibles</strong>
+                <div id="typeChoices"></div>
+                <button class="plain filterReset" id="allTypes">Mostrar todos</button>
+              </div>
+            </details>
+            <output id="tiposVisibles">Todos los tipos</output>
+          </div>
+          <div class="filterControl" id="filtroEtiqueta" hidden>
+            <span>Filtra por Etiqueta</span>
+            <details id="etiqueta" class="dropdown">
+              <summary class="filterIcon" aria-label="Filtra por Etiqueta" title="Elegir etiqueta">
+                <img class="ico" src="/icons/tag.svg" alt="" />
+              </summary>
+              <div class="popup">
+                <strong>Etiquetas</strong>
+                <div role="radiogroup" aria-label="Etiquetas"></div>
+                <button class="plain filterReset">Sin filtrar</button>
+              </div>
+            </details>
+            <output for="etiqueta">Sin filtrar</output>
+          </div>
+          <div class="filterControl" id="filtroEstado" hidden>
+            <span>Filtra por estado</span>
+            <div class="filterIcon" title="Elegir estado">
+              <img class="ico" src="/icons/circle-check.svg" alt="" />
+              <select id="estado" aria-label="Estado">
+                <option value="">Todos los estados</option>
+                <option>Utilizado</option>
+                <option>Por utilizar</option>
+                <option>Referencia</option>
+              </select>
             </div>
-          </details>
-          <select id="estado" aria-label="Estado" hidden>
-            <option value="">Todos los estados</option>
-            <option>Utilizado</option>
-            <option>Por utilizar</option>
-            <option>Referencia</option>
-          </select>
+            <output for="estado">Todos los estados</output>
+          </div>
         </div>
         <div class="row" id="filtered" hidden>
           <span id="total" role="status"></span><button class="plain" id="reset">Limpiar filtros</button>
@@ -227,6 +268,16 @@
       </section>
     </main>
     <dialog id="detail" aria-label="Detalle de referencia"></dialog>
+    <dialog id="destino" aria-labelledby="tituloDestino">
+      <h2 id="tituloDestino"></h2>
+      <p>Elegí qué querés enlazar a este post. El original se conserva en su ubicación.</p>
+      <p id="avisoDestino" hidden>Si ya hay un enlace manual de este tipo, se reemplazará.</p>
+      <div class="row">
+        <button class="close" aria-label="Cancelar">×</button>
+        <button data-clase="archivo"><img class="ico" src="/icons/file.svg" alt="" />Elegir archivo</button>
+        <button data-clase="carpeta"><img class="ico" src="/icons/folder.svg" alt="" />Elegir carpeta</button>
+      </div>
+    </dialog>
     <dialog id="usage" aria-labelledby="usageTitle">
       <h2 id="usageTitle">Marcar como Utilizado</h2>
       <form>

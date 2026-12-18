@@ -1,9 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import sharp from 'sharp'
 import { packager } from '@electron/packager'
 import { preparar } from './preparar.mjs'
+import { crearIconoWindows } from './icon-windows.mjs'
 
 const home = import.meta.dirname
 const pkg = JSON.parse(fs.readFileSync(path.join(home, 'package.json'), 'utf8'))
@@ -50,26 +50,8 @@ try {
     { cwd: source, stdio: 'inherit' },
   )
   fs.unlinkSync(path.join(source, 'package-lock.json'))
-  // ICO con imágenes PNG embebidas, generado desde el único recurso gráfico.
-  const sizes = [16, 24, 32, 48, 64, 128, 256]
-  const head = Buffer.alloc(6 + 16 * sizes.length)
-  head.writeUInt16LE(1, 2)
-  head.writeUInt16LE(sizes.length, 4)
-  const parts = [head]
-  let offset = head.length
-  for (const [index, size] of sizes.entries()) {
-    const png = await sharp(path.join(source, 'icon.svg'), { density: 384 }).resize(size).png().toBuffer()
-    const pos = 6 + 16 * index
-    head[pos] = head[pos + 1] = size % 256
-    head.writeUInt16LE(1, pos + 4)
-    head.writeUInt16LE(32, pos + 6)
-    head.writeUInt32LE(png.length, pos + 8)
-    head.writeUInt32LE(offset, pos + 12)
-    parts.push(png)
-    offset += png.length
-  }
   const icon = path.join(stage, 'Clipoteca.ico')
-  fs.writeFileSync(icon, Buffer.concat(parts))
+  fs.writeFileSync(icon, await crearIconoWindows())
   const [out] = await packager({
     dir: source,
     tmpdir: stage,
@@ -88,6 +70,8 @@ try {
       FileDescription: pkg.description,
     },
   })
+  // Los accesos directos pueden usar el mismo ícono que lleva el ejecutable.
+  fs.copyFileSync(icon, path.join(out, 'resources', 'Clipoteca.ico'))
   await preparar(path.join(out, 'resources', 'app', 'vendor'), installer)
   if (installer) fs.copyFileSync(icon, path.join(output, 'Clipoteca.ico'))
   console.log('Listo', path.join(out, 'Clipoteca.exe'))
