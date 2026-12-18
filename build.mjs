@@ -18,6 +18,7 @@ fs.mkdirSync(source)
 try {
   // No recorrer el árbol de trabajo. Sólo se copian los módulos del programa.
   const archivos = [
+    'LICENSE',
     'desktop.cjs',
     'index.html',
     'icon.svg',

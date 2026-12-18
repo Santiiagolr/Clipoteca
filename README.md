@@ -244,3 +244,7 @@ Estas funciones corresponden a una versión en desarrollo posterior al instalado
 ### Componentes
 
 La interfaz usa [Electron](https://www.electronjs.org/), Inter, Playfair y Lucide. Para acceder al material, procesarlo y mostrar proyectos se usan [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://github.com/GyanD/codexffmpeg/releases/tag/9.1), [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases/tag/b5907), [Whisper Large V3 Turbo](https://huggingface.co/ggerganov/whisper.cpp), [Silero VAD](https://huggingface.co/ggml-org/whisper-vad), [Tesseract](https://github.com/tesseract-ocr/tessdata_fast), Sharp, HyperFrames y Playwright. Las versiones y fuentes de descarga están en [package-lock.json](package-lock.json) y [preparar.mjs](preparar.mjs). Antes de redistribuir binarios, revisá las condiciones y los avisos de los componentes de terceros.
+
+## Licencia
+
+El código de Clipoteca se distribuye bajo la [licencia MIT](LICENSE). Los componentes de terceros conservan sus respectivas licencias.

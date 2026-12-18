@@ -1,6 +1,7 @@
 # Lista cerrada de fuentes de Clipoteca. Todo lo demás queda fuera.
 *
 !/.gitignore
+!/LICENSE
 !/README.md
 !/package.json
 !/package-lock.json
