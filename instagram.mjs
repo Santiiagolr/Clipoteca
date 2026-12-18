@@ -1,6 +1,5 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { chromium } from 'playwright-core'
 import { deps, base, run, allFiles, check, json, isoDate, mkdir } from './util.mjs'
 
 const yt = path.join(deps, 'yt-dlp.exe')
@@ -12,12 +11,12 @@ export function acceso() {
 async function edge(visible) {
   if (context) return context
   if (!opening)
-    opening = chromium
-      .launchPersistentContext(profile, {
+    opening = import('playwright-core')
+      .then(({ chromium }) => chromium.launchPersistentContext(profile, {
         channel: 'msedge',
         headless: !visible,
         args: ['--no-first-run', '--disable-background-networking', '--disk-cache-size=10485760'],
-      })
+      }))
       .then((ctx) => {
         context = ctx
         ctx.once('close', () => {

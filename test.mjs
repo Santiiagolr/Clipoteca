@@ -209,6 +209,74 @@ test('El material del catálogo en Utilizados muestra la pieza creada y conserva
   assert.equal(usadas('Reel').total, 1)
 })
 
+test('La paginación mantiene el orden, los totales, las búsquedas y las versiones de las fichas', (t) => {
+  const carpeta = fs.mkdtempSync(path.join(home, 'paginas-'))
+  const lib = new Biblioteca({ ...defaults, carpeta })
+  t.after(() => lib.db.close())
+  for (let i = 0; i < 52; i++) {
+    const id = 'Post' + i
+    const datos = {
+      id, titulo: id, tipo: 'Foto', historia: i % 2 === 0,
+      placas: [{ ocr: 'Información' }], origen: 'Instagram',
+    }
+    lib.run(
+      `INSERT INTO refs(id,archivo,entrada,estado,datos,propia,archivada)
+       VALUES(?,?,'{}',?,?,?,?)`,
+      id, id, i < 50 ? 'Referencia' : 'Utilizado', JSON.stringify(datos),
+      Number(i >= 50), Number(i === 51),
+    )
+  }
+  const pagina = lib.lista({ offset: 36 })
+  assert.equal(pagina.total, 50)
+  assert.equal(pagina.items.length, 14)
+  assert.deepEqual(pagina.carpetas, { referencias: 50, proyectos: 1, utilizados: 1, produccion: 0 })
+  assert.equal(pagina.items[0].id, 'Post13')
+  assert.equal(pagina.items[0].versionFicha, lib.detail('Post13').versionFicha)
+  assert.equal(lib.lista({ carpeta: 'recientes', limit: 4 }).total, 50)
+  assert.equal(lib.lista({ carpeta: 'archivados' }).items[0].id, 'Post51')
+  assert.equal(lib.lista({ carpeta: 'proyectos', estado: 'Referencia' }).total, 0)
+  const filtro = { buscar: 'informacion', etiqueta: 'Historia', offset: 2, limit: 3 }
+  const filtrada = lib.lista(filtro)
+  assert.equal(filtrada.total, 25)
+  assert.deepEqual(filtrada.items.map((r) => r.id), ['Post44', 'Post42', 'Post40'])
+  assert.deepEqual(lib.lista({ ...filtro, offset: 25 }).items, [])
+  assert.equal(lib.lista({ ...filtro, ocultos: ['Foto'] }).total, 0)
+})
+
+test('Las miniaturas conservan la proporción sin ampliar ni modificar el original', async () => {
+  const { miniatura } = await import('./imagen.mjs')
+  for (const [ancho, alto, w, h] of [[1600, 800, 560, 280], [800, 1600, 203, 406], [80, 40, 80, 40]]) {
+    const archivo = path.join(home, 'prueba-' + ancho + '.webp')
+    await sharp({ create: { width: ancho, height: alto, channels: 3, background: '#064789' } })
+      .webp().toFile(archivo)
+    const original = fs.readFileSync(archivo)
+    const info = await sharp(await miniatura(archivo)).metadata()
+    assert.deepEqual([info.format, info.width, info.height], ['webp', w, h])
+    assert.deepEqual(fs.readFileSync(archivo), original)
+  }
+})
+
+test('Cancelar una ficha permite continuar el lote y libera el proceso al terminar', async (t) => {
+  const { Lote } = await import('./lote.mjs')
+  const lote = new Lote()
+  t.after(() => lote.cerrar())
+  const control = new AbortController()
+  const image = await sharp({ create: { width: 400, height: 400, channels: 3, background: 'white' } })
+    .png().toBuffer()
+  const cargar = () => ({ media: [{ image }, { image }] })
+  await assert.rejects(lote.procesar(
+    { id: 'Cancelar' }, home, defaults, control.signal,
+    (n) => { if (n === 50) control.abort() }, cargar,
+  ), /aborted/i)
+  const { datos } = await lote.procesar(
+    { id: 'Siguiente', tipo: 'Proyecto' }, home, defaults, new AbortController().signal,
+    () => {}, () => ({ media: [] }),
+  )
+  assert.equal(datos.id, 'Siguiente')
+  await lote.cerrar()
+  assert.equal(lote.hijo.exitCode, 0)
+})
+
 test('Biblioteca nueva, proyectos opcionales, estados, OCR, vídeo y limpieza', async (t) => {
   const lib = new Biblioteca(defaults)
   t.after(async () => {

@@ -82,6 +82,29 @@ async function seleccionarDestino(tipo, clase) {
   return out || null
 }
 let seleccionando = false
+// Sólo conservar WebP pequeños y comprimidos. Nunca escribir copias en las fichas.
+const miniaturas = new Map()
+let colaMiniaturas = Promise.resolve()
+function vistaPrevia(file, huella) {
+  const key = huella || file + ':' + fs.statSync(file).mtimeMs
+  if (miniaturas.has(key)) {
+    const previa = miniaturas.get(key)
+    miniaturas.delete(key)
+    miniaturas.set(key, previa)
+    return previa
+  }
+  // Una sola decodificación a la vez, incluso al desplazarse rápidamente.
+  const trabajo = colaMiniaturas.then(async () => {
+    const { miniatura } = await import('./imagen.mjs')
+    return miniatura(file)
+  })
+  colaMiniaturas = trabajo.then(() => {}, () => {
+    if (miniaturas.get(key) === trabajo) miniaturas.delete(key)
+  })
+  miniaturas.set(key, trabajo)
+  if (miniaturas.size > 64) miniaturas.delete(miniaturas.keys().next().value)
+  return trabajo
+}
 function validar(body) {
   const cfg = { ...settings }
   for (const [key, min, max] of [
@@ -137,7 +160,8 @@ async function api(name, b) {
         lib.actualizarHistorias()
       }
       return {
-        cola: lib.queue(),
+        cola: b.resumen ? undefined : lib.queue(),
+        pendientes: lib.get("SELECT count(*) n FROM refs WHERE tarea IN ('Procesando','Pendiente')").n,
         lote: b.lote?.length ? lib.queue(b.lote) : [],
         ocupada: !!lib.running || consultando,
         fallo: lib.errorCarpetas || lib.fallo,
@@ -307,6 +331,7 @@ async function api(name, b) {
         atomic(config, JSON.stringify(cfg))
         lib.db.close()
         lib = next
+        miniaturas.clear()
         lib.importar()
       } else {
         atomic(config, JSON.stringify(cfg))
@@ -394,13 +419,22 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET') {
       if (route === '/salud') return send(200, { app: 'clipoteca', version: 1 })
       let file = files.get(route)
-      const media = route.match(/^\/(imagen|srt)\/([\w-]+)$/)
+      const media = route.match(/^\/(imagen|miniatura|srt)\/([\w-]+)$/)
       if (media) {
         const r = lib.get(
-          "SELECT json_extract(datos,'$.carpeta') carpeta FROM refs WHERE id=? AND datos IS NOT NULL",
+          `SELECT json_extract(datos,'$.carpeta') carpeta, json_extract(datos,'$.mosaico.sha256') huella
+           FROM refs WHERE id=? AND datos IS NOT NULL`,
           media[2],
         )
-        if (r?.carpeta) file = ruta(lib.dir, r.carpeta, media[1] === 'imagen' ? imagen : subtitulo)
+        if (r?.carpeta) file = ruta(lib.dir, r.carpeta, media[1] === 'srt' ? subtitulo : imagen)
+        if (media[1] === 'miniatura' && file && fs.existsSync(file)) {
+          const preview = await vistaPrevia(file, r.huella).catch(() => null)
+          if (preview) {
+            res.setHeader('Content-Type', MIME['.webp'])
+            return res.end(preview)
+          }
+          // Si falla la reducción, seguir mostrando el mosaico original.
+        }
       }
       const icon = route.match(/^\/icons\/([a-z0-9-]+)\.svg$/)
       if (icon) file = path.join(app, 'node_modules', 'lucide-static', 'icons', icon[1] + '.svg')

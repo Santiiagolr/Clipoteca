@@ -1,7 +1,16 @@
 import sharp from 'sharp'
 import fs from 'node:fs'
-import { createWorker } from 'tesseract.js'
 import { modelos, sha, check } from './util.mjs'
+
+// Los originales se procesan una sola vez. Evitar retener operaciones y píxeles entre lotes.
+sharp.cache(false)
+
+export function miniatura(file) {
+  return sharp(file)
+    .resize(560, 406, { fit: 'inside', withoutEnlargement: true })
+    .webp({ quality: 84, effort: 2 })
+    .toBuffer()
+}
 
 const basis = Array.from({ length: 8 }, (_, k) =>
   Array.from({ length: 32 }, (_, x) => Math.cos(((x + 0.5) * k * Math.PI) / 32)),
@@ -38,6 +47,7 @@ export async function stopOCR() {
 export async function ocr(file, language = 'spa', mode = '11') {
   if (!worker || lang !== language) {
     await stopOCR()
+    const { createWorker } = await import('tesseract.js')
     worker = await createWorker(language, 1, {
       langPath: modelos,
       gzip: false,

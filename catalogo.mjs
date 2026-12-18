@@ -1,7 +1,6 @@
 import path from 'node:path'
 import fs from 'node:fs'
 import { base, root, sha, read, json, allFiles, enlaces, check } from './util.mjs'
-import { recortar } from './imagen.mjs'
 // Los vínculos son privados de este usuario y se aplican únicamente a la biblioteca elegida.
 export function fuentes() {
   const dir = root()
@@ -212,6 +211,7 @@ export async function local(ref) {
     return { media: media.map((x) => (x.video ? { video: x.video, cover: x.image } : x)) }
   }
   if (ref.tipo === 'Carrusel') {
+    const { recortar } = await import('./imagen.mjs')
     return {
       ...(await recortar(ref.fuente)),
       nota: 'Texto de la descripción obtenido por OCR de la captura original.',

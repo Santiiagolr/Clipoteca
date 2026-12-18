@@ -35,6 +35,7 @@ try {
     'util.mjs',
     'instagram.mjs',
     'procesar.mjs',
+    'lote.mjs',
     'similitud.mjs',
     'astra.mjs',
     'verificar.mjs',

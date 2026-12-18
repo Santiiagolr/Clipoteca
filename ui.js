@@ -203,7 +203,7 @@ function card(r, selection = false) {
     : `data-id="${r.id}"`
   return `<article class="entry">
   <button class="card" ${mode} title="${esc(r.titulo)}">
-   <span class="media">${r.imagen ? `<img loading="lazy" alt="" src="/imagen/${r.id}">` : ico('book-open')}
+   <span class="media">${r.imagen ? `<img loading="lazy" decoding="async" alt="" src="/miniatura/${r.id}">` : ico('book-open')}
    ${pick ? `<span class="pickmark">${ico('check')}</span>` : ''}</span>
    <span class="cardbody"><strong>${esc(r.titulo)}</strong>${resumen(r)}
    <span class="row">${etiquetas(r, true)}<time title="${r.fecha ? 'Publicación' : 'Ingreso a la biblioteca'}">${date(r.fecha || r.descarga)}</time></span></span>
@@ -755,7 +755,8 @@ async function poll(force = false) {
   const status = $('#status')
   let s
   try {
-    s = await api('inicio', view === 'descargar' ? { lote } : {})
+    s = await api('inicio', view === 'descargar' ? { lote } : { resumen: true })
+    if (view === 'descargar' && !s.cola) return
   } catch {
     status.textContent = 'Sin conexión'
     status.classList.add('off')
@@ -766,8 +767,7 @@ async function poll(force = false) {
   status.textContent = s.ocupada ? 'Procesando' : ''
   status.classList.remove('off')
   if (s.fallo) notify(s.fallo)
-  const n = s.cola.filter((x) => ['Procesando', 'Pendiente'].includes(x.estado)).length
-  $('#nq').textContent = n || ''
+  $('#nq').textContent = s.pendientes || ''
   $('#np').textContent = s.pares || ''
   const change =
     force ||
@@ -1047,8 +1047,14 @@ document.addEventListener('click', async (ev) => {
 $('#zoom img').onclick = (e) => e.target.classList.toggle('natural')
 for (const dlg of document.querySelectorAll('dialog')) {
   dlg.onclose = () => {
+    if (dlg.open) return
     if (dlg.id === 'deletion') pendingDelete = []
     if (dlg.contains($('#toast'))) document.body.append($('#toast'))
+    if (dlg.id === 'zoom') $('#zoom img').removeAttribute('src')
+    if (dlg === tabs) {
+      dlg.replaceChildren()
+      actual = texts = null
+    }
   }
   dlg.onclick = (e) => {
     if (e.target === dlg) dlg.close()

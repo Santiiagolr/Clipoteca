@@ -3,12 +3,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
-import sharp from 'sharp'
 import { sha, atomic, check, mkdir, json, now, originales, enlaces } from './util.mjs'
 import { comparar } from './similitud.mjs'
 import { historicos, proyectos, historiasLocales } from './catalogo.mjs'
-import { procesar } from './procesar.mjs'
-import { stopOCR } from './imagen.mjs'
+import { Lote } from './lote.mjs'
 
 export const defaults = {
   carpeta: originales,
@@ -394,6 +392,7 @@ export class Biblioteca {
   start() {
     if (!this.running) {
       this.fallo = null
+      if (!this.get("SELECT 1 FROM refs WHERE tarea='Pendiente'")) return
       this.running = this.drain()
         .catch((e) => {
           console.error(e)
@@ -407,13 +406,17 @@ export class Biblioteca {
   }
   async drain() {
     do {
-      let row
-      while ((row = this.get("SELECT * FROM refs WHERE tarea='Pendiente' ORDER BY rowid LIMIT 1")))
-        await this.work(row)
-      await stopOCR()
+      const lote = new Lote()
+      try {
+        let row
+        while ((row = this.get("SELECT * FROM refs WHERE tarea='Pendiente' ORDER BY rowid LIMIT 1")))
+          await this.work(row, lote)
+      } finally {
+        await lote.cerrar()
+      }
     } while (this.get("SELECT 1 FROM refs WHERE tarea='Pendiente'"))
   }
-  async work(row) {
+  async work(row, lote) {
     const { id, archivo } = row,
       controller = new AbortController(),
       { signal } = controller
@@ -431,7 +434,7 @@ export class Biblioteca {
       progress(1, 'Preparando archivos')
       mkdir(dir)
       fs.writeFileSync(path.join(dir, '.clipoteca'), '1')
-      const { datos, webp, srt } = await procesar(
+      const { datos, webp, srt } = await lote.procesar(
         parse(row.entrada),
         dir,
         this.settings,
@@ -440,10 +443,7 @@ export class Biblioteca {
         this.loader,
       )
       signal.throwIfAborted()
-      progress(93, 'Comparando con la biblioteca')
-      progress(96, 'Verificando archivos')
-      if (webp) await sharp(webp).raw().toBuffer()
-      signal.throwIfAborted()
+      progress(97, 'Comparando con la biblioteca')
       const estado = datos.proyecto ? 'Utilizado' : row.estado
       const previa = parse(row.datos)
       for (const etiqueta of ['historia', 'reel', 'carrusel']) {
@@ -473,10 +473,13 @@ export class Biblioteca {
         datos.srt = datos.carpeta + '/' + subtitulo
       }
       // Leer el índice después del último await evita volver a vincular una ficha recién eliminada.
-      const anteriores = this.all('SELECT datos FROM refs WHERE datos IS NOT NULL AND id<>?', id)
-        .map((r) => parse(r.datos))
-        .filter((r) => datos.origen !== 'Catálogo' || r.origen !== 'Catálogo')
-      const similar = comparar(vector(datos), anteriores.map(vector))
+      const anteriores = []
+      const indice = this.db.prepare('SELECT datos FROM refs WHERE datos IS NOT NULL AND id<>?')
+      for (const r of indice.iterate(id)) {
+        const previo = parse(r.datos)
+        if (datos.origen !== 'Catálogo' || previo.origen !== 'Catálogo') anteriores.push(vector(previo))
+      }
+      const similar = comparar(vector(datos), anteriores)
       const afectados = new Set([id])
       this.transaction(() => {
         this.run(
@@ -588,9 +591,8 @@ export class Biblioteca {
       afectados.add(id)
     }
   }
-  versionFicha(row) {
+  versionFicha(row, datos = parse(row.datos)) {
     // No aceptar una selección de otra biblioteca, ni una ficha que haya cambiado en otra pestaña.
-    const datos = parse(row.datos)
     return sha(
       asJson([
         this.dir,
@@ -950,30 +952,52 @@ export class Biblioteca {
   } = {}) {
     const q = norm(buscar.trim())
     const result = []
-    const manuales = new Map()
-    for (const { post, tipo } of this.all('SELECT post,tipo FROM enlaces_post')) {
-      if (!manuales.has(post)) manuales.set(post, [])
-      manuales.get(post).push(tipo)
-    }
-    const enlazados = new Set(this.all('SELECT proyecto FROM historias').map((r) => r.proyecto))
     const carpetas = contadores()
     if (carpeta === 'archivados') carpeta = 'utilizados'
     const recientes = carpeta === 'recientes'
     check(enlace === '' || Object.hasOwn(filtrosEnlace, enlace), 'Filtro de enlace inválido.')
     check(['', 'Historia', 'Reel', 'Carrusel'].includes(etiqueta), 'Filtro de etiqueta inválido.')
     check((recientes || Object.hasOwn(carpetas, carpeta)) && Array.isArray(ocultos), 'Filtro inválido.')
-    for (const r of this.all(
-      'SELECT id,creada,actualizada,estado,tarea,reservada,archivada,propia,datos FROM refs WHERE datos IS NOT NULL ORDER BY rowid DESC',
-    )) {
+    check(
+      Number.isSafeInteger(offset) && offset >= 0 && Number.isSafeInteger(limit) && limit >= 0,
+      'Paginación inválida.',
+    )
+    // Contar sin trasladar los textos de todas las fichas a JavaScript.
+    const grupos = this.all(`SELECT estado,propia,archivada,count(*) n FROM refs
+      WHERE datos IS NOT NULL GROUP BY estado,propia,archivada`)
+    let total = 0
+    for (const r of grupos) {
       const scope = ubicacion(r)
-      carpetas[scope]++
-      if (recientes ? r.archivada || r.propia : scope !== carpeta) continue
-      if (estado && estado !== r.estado) continue
+      carpetas[scope] += r.n
+      if ((recientes ? !r.archivada && !r.propia : scope === carpeta) && (!estado || estado === r.estado))
+        total += r.n
+    }
+    const where = ['datos IS NOT NULL']
+    const params = []
+    if (recientes) where.push('archivada=0 AND propia=0')
+    else if (carpeta === 'proyectos') where.push('propia=1 AND archivada=0')
+    else {
+      where.push('(propia=0 OR archivada=1) AND estado=?')
+      params.push(estados.find((e) => porEstado[e] === carpeta))
+    }
+    if (estado) {
+      where.push('estado=?')
+      params.push(estado)
+    }
+    // Sin filtros de contenido SQLite puede traer directamente la página solicitada.
+    const filtrar = q || soloHistoria || etiqueta || tipo || ocultos.length || enlace
+    if (filtrar) total = 0
+    else params.push(limit, offset)
+    const consulta = this.db.prepare(`SELECT id,creada,actualizada,estado,tarea,reservada,archivada,propia,datos,
+      (SELECT json_group_array(tipo) FROM enlaces_post WHERE post=r.id) manuales,
+      EXISTS(SELECT 1 FROM historias WHERE proyecto=json_extract(r.datos,'$.proyecto')) vinculada
+      FROM refs r WHERE ${where.join(' AND ')} ORDER BY rowid DESC ${filtrar ? '' : 'LIMIT ? OFFSET ?'}`)
+    for (const r of consulta.iterate(...params)) {
       const d = parse(r.datos)
       if ((soloHistoria || etiqueta === 'Historia') && !d.historia) continue
       if ((tipo && tipo !== d.tipo) || ocultos.includes(d.tipo)) continue
       const { reelEnlazado, carruselEnlazado, historiaEnlazada } = enlacesFicha(
-        r, d, manuales.get(r.id) || [], enlazados.has(d.proyecto),
+        r, d, parse(r.manuales), !!r.vinculada,
       )
       if (etiqueta === 'Reel' && !d.reel && !reelEnlazado) continue
       if (etiqueta === 'Carrusel' && !d.carrusel && !carruselEnlazado) continue
@@ -994,6 +1018,10 @@ export class Biblioteca {
         ).includes(q)
       )
         continue
+      if (filtrar) {
+        total++
+        if (total <= offset || result.length >= limit) continue
+      }
       result.push({
         ...short(d),
         reelEnlazado,
@@ -1003,10 +1031,10 @@ export class Biblioteca {
         estado: r.estado,
         tarea: r.tarea,
         reservada: !!r.reservada,
-        versionFicha: this.versionFicha(r),
+        versionFicha: this.versionFicha(r, d),
       })
     }
-    return { total: result.length, carpetas, items: result.slice(offset, offset + limit) }
+    return { total, carpetas, items: result }
   }
   cantidadPares() {
     return this.get('SELECT count(*) n FROM pares WHERE decision IS NULL AND ' + parVisible).n
