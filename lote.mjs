@@ -1,11 +1,11 @@
 import { fork } from 'node:child_process'
-import { instagram } from './instagram.mjs'
+import { descargarRed, esRed } from './redes.mjs'
 
 // Un único proceso por lote. Al salir libera también la memoria nativa de imágenes y OCR.
 // La sesión de Edge y los cargadores personalizados permanecen en el servidor.
 export class Lote {
   async procesar(ref, dir, settings, signal, progress, loader) {
-    const cargar = loader || (ref.origen === 'Instagram' ? instagram : null)
+    const cargar = loader || (esRed(ref.origen) ? descargarRed : null)
     const entrada = cargar ? await cargar(ref, dir, settings, signal, progress) : null
     signal.throwIfAborted()
     if (!this.hijo?.connected) {

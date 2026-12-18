@@ -309,7 +309,7 @@ export class Biblioteca {
     check(links.length <= 500, 'Procesá hasta 500 enlaces por lote.')
     const items = links.map((r) => {
       const row = this.get('SELECT tarea,estado,archivada,propia FROM refs WHERE id=?', r.id)
-      if (!row && guardar) this.add({ ...r, origen: 'Instagram' })
+      if (!row && guardar) this.add(r)
       return {
         ...r,
         existente: row?.tarea || row?.estado,
@@ -366,7 +366,7 @@ export class Biblioteca {
     return this.all(`SELECT ${columnas} FROM refs r
       WHERE r.tarea IN ('Pendiente','Procesando') OR r.rowid IN (
         SELECT rowid FROM refs
-        WHERE tarea IS NOT NULL OR (archivada=0 AND propia=0 AND json_extract(entrada,'$.origen')='Instagram')
+        WHERE tarea IS NOT NULL OR (archivada=0 AND propia=0 AND json_extract(entrada,'$.origen') IN ('Instagram','TikTok'))
         ORDER BY turno DESC LIMIT 500
       )
       ORDER BY r.turno DESC`)
@@ -386,7 +386,7 @@ export class Biblioteca {
   retirar(id) {
     check(
       this.run(
-        "DELETE FROM refs WHERE id=? AND tarea='Error' AND datos IS NULL AND json_extract(entrada,'$.origen')='Instagram'",
+        "DELETE FROM refs WHERE id=? AND tarea='Error' AND datos IS NULL AND json_extract(entrada,'$.origen') IN ('Instagram','TikTok')",
         id,
       ).changes,
       'Solo se puede retirar una descarga fallida que no tenga material guardado.',
@@ -766,7 +766,7 @@ export class Biblioteca {
             srt,
             datos.carpeta,
           )
-          if (datos.origen !== 'Instagram')
+          if (!['Instagram', 'TikTok'].includes(datos.origen))
             this.run('INSERT OR IGNORE INTO exclusiones(id) VALUES(?)', id)
           this.run('DELETE FROM pares WHERE a=? OR b=?', id, id)
           this.run('DELETE FROM eventos WHERE id=?', id)

@@ -125,6 +125,53 @@ test('Los trabajos activos siguen accesibles debajo de 500 envíos más reciente
   assert.equal(cola.at(-1).id, 'Primera')
 })
 
+test('TikTok conserva el ID completo, mezcla con Instagram y deduplica los enlaces cortos', async (t) => {
+  const id = '7123456789012345678'
+  const url = 'https://www.tiktok.com/@cuenta.demo/video/' + id
+  const resolver = crearResolver(async (corto, options) => {
+    assert.equal(options.redirect, 'manual')
+    return new Response(null, { status: 301, headers: { location: url + '?tracking=1' } })
+  })
+  const { directos, fallidos } = await resolver('https://vt.tiktok.com/Abc_12/' +
+    'https://instagram.com/p/' + id + '/ ' + url + '?a=2 https://vm.tiktok.com/Z1234/ tiktok.com/t/Z1234/')
+  assert.deepEqual(fallidos, [])
+  const lib = new Biblioteca({ ...defaults, carpeta: fs.mkdtempSync(path.join(home, 'tiktok-')) })
+  t.after(() => lib.db.close())
+  lib.start = () => {}
+  const lote = lib.links(directos, true)
+  assert.deepEqual(lote.orden, [0, 1, 0, 0, 0])
+  assert.deepEqual(lote.items.map((x) => x.origen), ['TikTok', 'Instagram'])
+  assert.equal(lote.items[0].url, url)
+  assert.equal(lote.items[0].id, 'tt_' + id)
+  lib.cancelar('tt_' + id)
+  lib.retirar('tt_' + id)
+  assert.equal(lib.queue().length, 1)
+})
+
+test('TikTok descarta destinos ajenos y entradas inválidas sin contaminar el resto', async () => {
+  const resolver = crearResolver(async () => new Response(null, {
+    status: 302, headers: { location: 'https://www.instagram.com/reel/Test_1/' },
+  }))
+  const { directos, fallidos } = await resolver('vt.tiktok.com/abc123/ instagram.com/p/Sigue/')
+  assert.equal(fallidos.length, 1)
+  assert.deepEqual(enlaces(directos).links.map((r) => r.id), ['Sigue'])
+  assert.equal(enlaces('https://falso.tiktok.com/@ejemplo/video/7123456789012345678').links.length, 0)
+  assert.equal(enlaces('tiktok.com/@ejemplo/video/123').links.length, 0)
+})
+
+test('TikTok valida el ID y todas las imágenes en orden para las publicaciones de fotos', async () => {
+  const { datosFotos } = await import('./redes.mjs')
+  const id = '7123456789012345678'
+  const urls = ['https://p.tiktokcdn.com/1.jpg', 'https://p.tiktokcdn.com/2.jpg']
+  const images = urls.map((url) => ({ imageURL: { urlList: [url] } }))
+  const item = { id, imagePost: { images }, author: { uniqueId: 'ejemplo' }, desc: 'dos placas' }
+  assert.equal(enlaces('https://www.tiktok.com/@ejemplo/photo/' + id).links[0].tipo, 'Publicación')
+  assert.deepEqual(datosFotos(item, id).urls, urls)
+  assert.throws(() => datosFotos(item, 'otro'))
+  images.push({ imageURL: { urlList: ['https://p.tiktokcdn.com.example.org/x'] } })
+  assert.throws(() => datosFotos(item, id))
+})
+
 test('Los enlaces manuales son privados, independientes por post y se conservan al reabrir', (t) => {
   const carpeta = fs.mkdtempSync(path.join(home, 'manual-'))
   const settings = { ...defaults, carpeta }

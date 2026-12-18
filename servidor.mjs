@@ -6,7 +6,8 @@ import { spawn } from 'node:child_process'
 import { app, base, root, modelos, atomic, check, json, allFiles, run, read, crearResolver } from './util.mjs'
 import { Biblioteca, defaults, accionesEtiqueta } from './biblioteca.mjs'
 import { accesoProyecto, proyectos, fuentes } from './catalogo.mjs'
-import { sesion, acceso, instagram } from './instagram.mjs'
+import { sesion, acceso } from './instagram.mjs'
+import { descargarRed, esRed } from './redes.mjs'
 import { randomUUID } from 'node:crypto'
 
 const port = Number(process.env.CLIPOTECA_PORT || 47941)
@@ -239,8 +240,8 @@ async function api(name, b) {
       )
       const registro = lib.detail(b.id)
       check(
-        registro.reservada && registro.origen === 'Instagram' && registro.tipo === 'Reel',
-        'Seleccioná un reel de Instagram en producción.',
+        registro.reservada && esRed(registro.origen) && registro.tipo === 'Reel',
+        'Seleccioná un video de Instagram o TikTok en producción.',
       )
       quitarVideo(b.id)
       const tmp = path.join(lib.temp, 'clipoteca-' + randomUUID())
@@ -248,7 +249,7 @@ async function api(name, b) {
       consultando = true
       try {
         fs.writeFileSync(path.join(tmp, '.clipoteca'), '1')
-        const result = await instagram(
+        const result = await descargarRed(
           registro,
           tmp,
           lib.settings,

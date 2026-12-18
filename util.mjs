@@ -69,11 +69,15 @@ export function run(bin, args, cwd, signal, timeout = 600000) {
 }
 // Un segundo enlace puede empezar dentro de los parámetros o pegado al código anterior.
 const separar = (texto) =>
-  String(texto).replace(/https?:\/\/(?:(?:www|m)\.)?instagram\.com\//gi, '\n$&')
+  String(texto).replace(/https?:\/\/(?:(?:www|m)\.)?(?:instagram|tiktok)\.com\/|https?:\/\/v[tm]\.tiktok\.com\//gi, '\n$&')
 const compartido = /(?<![\w.@/-])(?:https?:\/\/)?(?:(?:www|m)\.)?instagram\.com\/share\/((?:(?:p|reels?|tv)\/)?[\w-]{3,128})(?![\w-]|\/[\w-])\/?(?:\?[^\s<>"',;|()[\]{}\u200b]*)?/gi
 
-// El token de share no es el ID de la publicación. Solo seguir redirecciones de Instagram.
+const cortoTikTok = /(?<![\w.@/-])(?:https?:\/\/)?(v[tm]\.tiktok\.com\/|(?:www\.)?tiktok\.com\/t\/)([\w-]{4,128})(?![\w-]|\/[\w-])\/?(?:\?[^\s<>"',;|()[\]{}\u200b]*)?/gi
+
+// Resolver cada enlace corto exclusivamente dentro de su plataforma.
 async function destinoShare(url, solicitar) {
+  const tiktok = /(^|\.)tiktok\.com$/.test(new URL(url).hostname)
+  const hosts = tiktok ? /^(?:(?:www|m|vt|vm)\.)?tiktok\.com$/i : /^(?:(?:www|m)\.)?instagram\.com$/i
   const signal = AbortSignal.timeout(10000)
   for (let salto = 0; salto < 4; salto++) {
     const res = await solicitar(url, { redirect: 'manual', signal })
@@ -83,10 +87,13 @@ async function destinoShare(url, solicitar) {
     const destino = new URL(location, url)
     if (
       destino.protocol !== 'https:' || destino.username || destino.password || destino.port ||
-      !/^(?:(?:www|m)\.)?instagram\.com$/i.test(destino.hostname)
+      !hosts.test(destino.hostname)
     ) return null
     url = destino.origin + destino.pathname
-    if (/^\/share\//i.test(destino.pathname)) continue
+    const corto = tiktok
+      ? /^v[tm]\./.test(destino.hostname) || /^\/t\//.test(destino.pathname)
+      : /^\/share\//i.test(destino.pathname)
+    if (corto) continue
     const ref = enlaces(url).links[0]
     return ref && ref.original === url ? ref.url : null
   }
@@ -110,23 +117,31 @@ export function crearResolver(solicitar = fetch) {
   return async (texto) => {
     const separado = separar(texto)
     const destinos = new Map()
-    for (const m of separado.matchAll(compartido)) destinos.set(m[1], null)
+    const cortes = []
+    for (const patron of [compartido, cortoTikTok]) {
+      for (const m of separado.matchAll(patron)) {
+        const url = patron === compartido
+          ? 'https://www.instagram.com/share/' + m[1] + '/'
+          : 'https://' + m[1].toLowerCase() + m[2] + '/'
+        destinos.set(url, null)
+        cortes.push({ inicio: m.index, original: m[0], url })
+      }
+    }
     check(destinos.size <= 500, 'Procesá hasta 500 enlaces compartidos por lote.')
     const pendientes = destinos.keys()
     async function resolver() {
-      for (const token of pendientes) {
-        destinos.set(token, await consultar('https://www.instagram.com/share/' + token + '/'))
-      }
+      for (const url of pendientes) destinos.set(url, await consultar(url))
     }
     await Promise.all(Array.from({ length: Math.min(4, destinos.size) }, resolver))
     const fallidos = []
-    const directos = separado.replace(compartido, (original, token) => {
-      const url = destinos.get(token)
-      if (url) return url
-      fallidos.push(original)
-      return ''
-    })
-    return { directos, fallidos }
+    let directos = '', pos = 0
+    for (const { inicio, original, url } of cortes.sort((a, b) => a.inicio - b.inicio)) {
+      const destino = destinos.get(url)
+      if (!destino) fallidos.push(original)
+      directos += separado.slice(pos, inicio) + (destino || '')
+      pos = inicio + original.length
+    }
+    return { directos: directos + separado.slice(pos), fallidos }
   }
 }
 
@@ -136,21 +151,23 @@ export function enlaces(texto) {
   const indice = new Map()
   const separado = separar(texto)
   for (const m of separado.matchAll(
-    /(?<![\w.@/-])(?:https?:\/\/)?(?:(?:www|m)\.)?instagram\.com\/(?:(?!share\/)[\w.]+\/)?(p|reels?|tv)\/([A-Za-z0-9_-]{3,64})(?![\w-])\/?(?:\?[^\s<>"',;|()[\]{}\u200b]*)?/gi,
+    /(?<![\w.@/-])(?:https?:\/\/)?(?:(?:www|m)\.)?(?:instagram\.com\/(?:(?!share\/)[\w.]+\/)?(p|reels?|tv)\/([\w-]{3,64})|tiktok\.com\/@([\w.]{1,32})\/(video|photo)\/(\d{15,22}))(?![\w-])\/?(?:\?[^\s<>"',;|()[\]{}\u200b]*)?/gi,
   )) {
-    const id = m[2],
-      type = m[1].toLowerCase().replace('reels', 'reel')
+    const id = m[3] ? 'tt_' + m[5] : m[2],
+      type = (m[1] || m[4]).toLowerCase().replace('reels', 'reel')
     // La vista previa respeta todas las apariciones. La cola usa solo los códigos únicos.
     if (!indice.has(id)) indice.set(id, links.length)
     const posicion = indice.get(id)
     orden.push(posicion)
     if (posicion < links.length) continue
-    const url = 'https://www.instagram.com/' + type + '/' + id + '/'
+    const url = m[3] ? 'https://www.tiktok.com/@' + m[3] + '/' + type + '/' + m[5]
+      : 'https://www.instagram.com/' + type + '/' + id + '/'
     links.push({
       id,
       url,
       original: m[0].replace(/[.,;!\])]+$/, ''),
-      tipo: type === 'p' ? 'Publicación' : 'Reel',
+      origen: m[3] ? 'TikTok' : 'Instagram',
+      tipo: type === 'p' || type === 'photo' ? 'Publicación' : 'Reel',
     })
   }
   return { links, orden, repetidos: orden.length - links.length }

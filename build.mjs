@@ -34,6 +34,7 @@ try {
     'video.mjs',
     'util.mjs',
     'instagram.mjs',
+    'redes.mjs',
     'procesar.mjs',
     'lote.mjs',
     'similitud.mjs',

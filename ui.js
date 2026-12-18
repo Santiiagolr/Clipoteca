@@ -580,8 +580,8 @@ let registradas = new Set()
 let carpetaActiva
 const plural = (n, txt) => n + ' ' + txt + (n === 1 ? '' : 's')
 function linkLabel(r) {
-  if (!/^https:\/\/www\.instagram\.com\/(p|reel|tv)\/[\w-]+\/$/i.test(r.url)) return esc(r.titulo || r.id)
-  const label = r.url.slice('https://www.'.length, -1)
+  if (!/^https:\/\/www\.(?:instagram\.com\/(p|reel|tv)\/[\w-]+\/|tiktok\.com\/@[\w.]+\/(?:video|photo)\/\d{15,22})$/i.test(r.url)) return esc(r.titulo || r.id)
+  const label = r.url.slice('https://www.'.length).replace(/\/$/, '')
   return `<a class="postLink" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(label)} ${ico('external-link')}</a>`
 }
 async function preview() {
@@ -590,8 +590,8 @@ async function preview() {
   $('#start').disabled = true
   $('#pre').replaceChildren()
   if (!texto.trim()) return
-  if (/instagram\.com\/share\//i.test(texto)) {
-    $('#pre').textContent = 'Consultando enlaces compartidos en Instagram…'
+  if (/instagram\.com\/share\/|v[tm]\.tiktok\.com\/|tiktok\.com\/t\//i.test(texto)) {
+    $('#pre').textContent = 'Consultando enlaces compartidos…'
     await new Promise((resolve) => setTimeout(resolve, 300))
     if (num !== previewNum) return
   }
@@ -614,7 +614,7 @@ async function preview() {
   ].filter(Boolean)
   const primero = new Map()
   $('#pre').innerHTML =
-    `<p>${items.length ? counts.join(' · ') : 'Pegá un enlace a una publicación o un reel de Instagram.'}</p>` +
+    `<p>${items.length ? counts.join(' · ') : 'Pegá un enlace de Instagram o TikTok.'}</p>` +
     (data.fallidos.length
       ? '<p>No se pudieron resolver estos enlaces. Volvé a intentar o pegá el enlace directo.</p>' +
         data.fallidos.map((url) => `<div class="line">${esc(url)}</div>`).join('')
@@ -638,7 +638,7 @@ function separarEnlaces() {
   const campo = $('#texto')
   const texto = campo.value
   const inicio =
-    /(?:https?:\/\/)?(?:(?:www|m)\.)?instagram\.com\/(?:share\/(?:(?:p|reels?|tv)\/)?|(?:[\w.]+\/)?(?:p|reels?|tv)\/)(?=[\w-]{3})/gi
+    /(?:https?:\/\/)?(?:(?:(?:www|m)\.)?instagram\.com\/(?:share\/(?:(?:p|reels?|tv)\/)?|(?:[\w.]+\/)?(?:p|reels?|tv)\/)|v[tm]\.tiktok\.com\/|(?:(?:www|m)\.)?tiktok\.com\/(?:t\/|@[\w.]+\/(?:video|photo)\/))(?=[\w-]{3})/gi
   let anterior = -1
   const cortes = []
   for (const m of texto.matchAll(inicio)) {
@@ -661,7 +661,7 @@ function separarEnlaces() {
     .filter(Boolean)
   const lista =
     lineas.length > 1 &&
-    lineas.every((s) => /^(?:https?:\/\/)?(?:(?:www|m)\.)?instagram\.com\/\S+$/i.test(s))
+    lineas.every((s) => /^(?:https?:\/\/)?(?:(?:www|m|vt|vm)\.)?(?:instagram|tiktok)\.com\/\S+$/i.test(s))
   campo.wrap = lista ? 'off' : 'soft'
   if (lista) campo.scrollLeft = 0
 }
@@ -823,7 +823,7 @@ async function detail(id) {
  <div class="modal"><div>${big(r)}
  <div class="meta">${etiquetas(r)}${resumen(r)}${r.mosaico ? bytes(r.mosaico.bytes) : ''}</div>
  <p>${r.fecha ? 'Publicación del ' + date(r.fecha) + ' · ' : ''}Guardada el ${date(r.descarga)}</p>
- <div class="meta">${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Instagram ${ico('arrow-up-right')}</a>` : ''}
+ <div class="meta">${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${r.origen === 'TikTok' ? 'TikTok' : 'Instagram'} ${ico('arrow-up-right')}</a>` : ''}
  ${r.srt ? `<a href="/srt/${r.id}" download="${r.archivo}.srt">Descargar SRT ${ico('download')}</a>` : ''}</div>
  <button data-material="${r.id}">${ico('folder-open')}Abrir archivos de la ficha</button>
  ${projectLinks(r)}</div>

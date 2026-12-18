@@ -1,15 +1,15 @@
 import path from 'node:path'
 import { mkdir, sha, now, check, stamp } from './util.mjs'
 import { fingerprint, ocr, mosaico } from './imagen.mjs'
-import { instagram } from './instagram.mjs'
+import { descargarRed, esRed } from './redes.mjs'
 import { video, subtitulos } from './video.mjs'
 import { local } from './catalogo.mjs'
 
 export async function procesar(ref, tmp, settings, signal, progress, loader) {
   const { media, ...info } = await (loader
     ? loader(ref, tmp, settings, signal, progress)
-    : ref.origen === 'Instagram'
-      ? instagram(ref, tmp, settings, signal, progress)
+    : esRed(ref.origen)
+      ? descargarRed(ref, tmp, settings, signal, progress)
       : local(ref))
   const mixto = media.length > 1,
     frames = [],

@@ -100,7 +100,7 @@ async function start() {
     })
     win.webContents.setWindowOpenHandler(({ url }) => {
       const target = new URL(url)
-      if (target.origin === 'https://www.instagram.com') shell.openExternal(target.href)
+      if (['https://www.instagram.com', 'https://www.tiktok.com'].includes(target.origin)) shell.openExternal(target.href)
       return { action: 'deny' }
     })
     win.webContents.session.setPermissionRequestHandler((contents, permission, cb) => {
