@@ -97,7 +97,9 @@ Usá **Copiar texto** para copiar la pestaña elegida. Si hay subtítulos, **Des
 
 Para organizar varias fichas juntas, pulsá **Seleccionar**, marcá las tarjetas y elegí una de las acciones disponibles.
 
-Antes de crear otra pieza, revisá **Duplicados**. Clipoteca compara los enlaces, las imágenes y los textos. Si dos publicaciones se parecen, miralas juntas y decidí si la primera **Aporta información nueva** o si corresponde **Descartar repetida**. En **Resueltas** podés elegir **Volver a revisar**.
+Antes de crear otra pieza, revisá **Duplicados**. Clipoteca compara las publicaciones entre sí, incluidas las fuentes de **Utilizados**. Las piezas de **Mis proyectos** quedan fuera de la comparación porque pueden parecerse a sus fuentes. Si sacás una publicación de esa sección, Clipoteca vuelve a compararla y conserva tus decisiones anteriores.
+
+Si dos publicaciones se parecen, miralas juntas y decidí si la primera **Aporta información nueva** o si corresponde **Descartar repetida**. En **Resueltas** podés elegir **Volver a revisar**.
 
 ### 4. Creá contenido para tu marca
 

@@ -354,6 +354,96 @@ test('La migración conserva enlaces y las etiquetas filtran las piezas creadas'
   assert.equal(lib.get('PRAGMA integrity_check').integrity_check, 'ok')
 })
 
+test('Duplicados compara fuentes, incluso utilizadas, y excluye Mis proyectos en ambos sentidos', async (t) => {
+  const carpeta = fs.mkdtempSync(path.join(home, 'duplicados-'))
+  const lib = new Biblioteca({ ...defaults, carpeta })
+  t.after(() => lib.db.close())
+  const agregar = async (id, origen, proyecto) => {
+    const datos = {
+      id, titulo: id, origen, proyecto, tipo: 'Carrusel', huellas: [],
+      placas: [{ ocr: 'Cómo elegir macetas profundas para cultivar tomates en balcones pequeños' }],
+    }
+    lib.add(datos)
+    await lib.work(lib.get('SELECT * FROM refs WHERE id=?', id), {
+      procesar: async () => ({ datos, srt: null }),
+    })
+    assert.equal(lib.detail(id).tarea, null)
+  }
+  await agregar('Fuente', 'Instagram', 'Huerta')
+  await agregar('Editable', 'Catálogo', 'Huerta')
+  assert.deepEqual(lib.detail('Fuente').similares, [])
+  await agregar('Copia', 'TikTok')
+  assert.deepEqual(lib.pares().map(({ a, b }) => [a, b]), [['Copia', 'Fuente']])
+  assert.equal(lib.get('SELECT count(*) n FROM pares').n, 1)
+  assert.equal(lib.detail('Fuente').estado, 'Utilizado')
+  assert.equal(lib.detail('Fuente').proyecto, 'Huerta')
+  assert.throws(() => lib.organizar('producir', [lib.detail('Copia')]), /duplicados/)
+  lib.resolver('Copia', 'Fuente', 'Nueva')
+  lib.organizar('proyectos', [lib.detail('Fuente')])
+  assert.deepEqual(lib.pares(true), [])
+  assert.deepEqual(lib.detail('Copia').similares, [])
+  assert.throws(() => lib.resolver('Copia', 'Fuente', 'Repetida'), /par/)
+  await agregar('Otra', 'Instagram')
+  assert.deepEqual(lib.pares().map(({ a, b }) => [a, b]), [['Otra', 'Copia']])
+  assert.equal(lib.get('SELECT count(*) n FROM pares').n, 2)
+  lib.organizar('proyectos', [lib.detail('Otra')])
+  assert.equal(lib.cantidadPares(), 0)
+  lib.organizar('referencias', [lib.detail('Fuente')])
+  assert.equal(lib.pares(true)[0].decision, 'Nueva')
+  lib.organizar('referencias', [lib.detail('Otra')])
+  assert.equal(lib.cantidadPares(), 2)
+  assert.deepEqual(lib.detail('Otra').similares.map((r) => r.id).sort(), ['Copia', 'Fuente'])
+  assert.deepEqual(lib.detail('Editable').similares, [])
+})
+
+test('Las coincidencias antiguas con proyectos dejan de figurar en las fichas y de bloquear reservas', (t) => {
+  const perfil = fs.mkdtempSync(path.join(home, 'pares-'))
+  const settings = { ...defaults, carpeta: path.join(perfil, 'Biblioteca') }
+  let lib = new Biblioteca(settings)
+  t.after(() => lib.db.close())
+  // Simular dos fichas exportadas antes de excluir los proyectos.
+  for (const id of ['Post', 'Propio']) {
+    const datos = { id, titulo: id, tipo: 'Foto', origen: 'Instagram', placas: [] }
+    lib.run(
+      "INSERT INTO refs(id,archivo,entrada,estado,datos) VALUES(?,?,'{}','Por utilizar',?)",
+      id, id, JSON.stringify(datos),
+    )
+  }
+  lib.run("INSERT INTO pares VALUES('Post','Propio','{}',NULL)")
+  const ficha = (id) => JSON.parse(fs.readFileSync(path.join(lib.carpetaFicha(id), 'Ficha.json')))
+  for (const id of ['Post', 'Propio']) {
+    lib.exportar(id)
+    assert.equal(ficha(id).similares.length, 1)
+  }
+  const rutaPost = lib.carpetaFicha('Post')
+  const post = ficha('Post')
+  lib.db.exec("DROP VIEW pares_referencias; UPDATE refs SET propia=1 WHERE id='Propio'")
+  post.similares[0].propia = true
+  fs.writeFileSync(path.join(rutaPost, 'Ficha.json'), JSON.stringify(post))
+  fs.mkdirSync(path.join(rutaPost, 'Imágenes'))
+  fs.writeFileSync(path.join(rutaPost, 'Imágenes', 'Mosaico.webp'), 'prueba')
+  const astra = () => JSON.parse(execFileSync(process.execPath, [path.join(import.meta.dirname, 'astra.mjs')], {
+    env: { ...process.env, CLIPOTECA_HOME: perfil },
+    windowsHide: true,
+  })).seleccion
+  const [seleccionada] = astra()
+  assert.equal(seleccionada.id, 'Post')
+  assert.equal(seleccionada.revisarAntesDeProducir, false)
+  assert.deepEqual(seleccionada.coincidencias, [])
+  lib.db.close()
+  lib = new Biblioteca(settings)
+  assert.equal(lib.cantidadPares(), 0)
+  assert.deepEqual(lib.pares(), [])
+  assert.deepEqual(astra(), [seleccionada])
+  for (const id of ['Post', 'Propio']) {
+    assert.deepEqual(lib.detail(id).similares, [])
+    assert.deepEqual(ficha(id).similares, [])
+    assert.doesNotMatch(fs.readFileSync(path.join(lib.carpetaFicha(id), 'Ficha.txt'), 'utf8'), /Coincidencia/)
+  }
+  lib.organizar('producir', [lib.detail('Post')])
+  assert.equal(lib.detail('Post').reservada, true)
+})
+
 test('El material del catálogo en Utilizados muestra la pieza creada y conserva su historia', (t) => {
   const carpeta = fs.mkdtempSync(path.join(home, 'catalogo-'))
   const lib = new Biblioteca({ ...defaults, carpeta })

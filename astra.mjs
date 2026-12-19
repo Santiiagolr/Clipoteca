@@ -2,6 +2,7 @@ import { ruta, imagen as vista } from './carpetas.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { esProyecto, paresReferenciasSQL } from './biblioteca.mjs'
 import { base, json, originales, check } from './util.mjs'
 import { proyectos, accesoProyecto, indiceProyectos } from './catalogo.mjs'
 
@@ -67,10 +68,12 @@ const pendientes = catalogo.filter(
         )
         .get(p.id, p.firma)),
 )
+// También funciona en lectura antes de que la aplicación actualice la base y las fichas antiguas.
 const items = db
   .prepare(
-    `SELECT id FROM refs WHERE estado='Por utilizar' AND tarea IS NULL AND reservada=? AND archivada=0 AND propia=0 AND datos IS NOT NULL AND pendiente=0 AND json_extract(datos,'$.proyecto') IS NULL
- ${produccion ? '' : "AND NOT EXISTS(SELECT 1 FROM pares WHERE a=refs.id AND (decision IS NULL OR decision='Repetida'))"} ORDER BY rowid DESC LIMIT ?`,
+    `WITH pares_referencias AS (${paresReferenciasSQL})
+     SELECT id FROM refs WHERE estado='Por utilizar' AND tarea IS NULL AND reservada=? AND archivada=0 AND propia=0 AND datos IS NOT NULL AND pendiente=0 AND json_extract(datos,'$.proyecto') IS NULL
+ ${produccion ? '' : "AND NOT EXISTS(SELECT 1 FROM pares_referencias WHERE a=refs.id AND (decision IS NULL OR decision='Repetida'))"} ORDER BY rowid DESC LIMIT ?`,
   )
   .all(Number(produccion), n)
 if (reservar && items.length) {
@@ -90,6 +93,7 @@ const seleccion = items.map((r) => {
   )
   const imagen = ruta(dir, reg.carpeta, vista)
   check(fs.existsSync(imagen), 'Falta el mosaico de ' + r.id)
+  const similares = info.similares.filter((x) => !esProyecto(x))
   return {
     id: r.id,
     titulo: info.titulo,
@@ -106,11 +110,11 @@ const seleccion = items.map((r) => {
       info.tipo === 'Reel' && ['Instagram', 'TikTok'].includes(info.origen) && info.reservada
         ? 'node astra.mjs --video ' + r.id
         : undefined,
-    revisarAntesDeProducir: info.similares.some((x) => x.a === r.id && x.decision !== 'Nueva'),
+    revisarAntesDeProducir: similares.some((x) => x.a === r.id && x.decision !== 'Nueva'),
     imagen,
     archivo,
     url: info.url,
-    coincidencias: info.similares.map((c) => ({
+    coincidencias: similares.map((c) => ({
       id: c.id,
       decision: c.decision,
       proyecto: c.proyecto,

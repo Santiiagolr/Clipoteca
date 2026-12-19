@@ -66,7 +66,7 @@ export const contadores = () => ({
 export const ubicacion = (row) => (row.propia && !row.archivada ? 'proyectos' : porEstado[row.estado])
 const organizacion = (row) => ({ archivada: !!row.archivada, propia: !!row.propia })
 // El catálogo también contiene material de origen guardado en Utilizados.
-const esProyecto = (row) => ubicacion(row) === 'proyectos'
+export const esProyecto = (row) => ubicacion(row) === 'proyectos'
 function tipoPorNombre(proyecto) {
   if (proyecto.startsWith('Historia - ')) return 'historia'
   if (proyecto.startsWith('Carrusel - ')) return 'carrusel'
@@ -96,6 +96,9 @@ const filtrosEnlace = {
   'carrusel-historia': (r, c, h) => !r && c && h,
   todos: (r, c, h) => r && c && h,
 }
+const enMisProyectos = 'propia=1 AND archivada=0'
+export const paresReferenciasSQL = `SELECT rowid AS orden, * FROM pares
+  WHERE NOT EXISTS (SELECT 1 FROM refs WHERE id IN (pares.a, pares.b) AND ${enMisProyectos})`
 const parVisible = 'a IN (SELECT id FROM refs WHERE archivada=0)'
 
 export class Biblioteca {
@@ -147,6 +150,13 @@ export class Biblioteca {
       if (!columns.includes('propia')) {
         this.db.exec('ALTER TABLE refs ADD COLUMN propia INTEGER NOT NULL DEFAULT 0')
         this.run("UPDATE refs SET propia=1 WHERE json_extract(entrada,'$.origen')='Catálogo'")
+      }
+      // Mantener las decisiones si una ficha vuelve a salir de Mis proyectos.
+      if (!this.get("SELECT 1 FROM sqlite_master WHERE type='view' AND name='pares_referencias'")) {
+        this.db.exec('CREATE VIEW pares_referencias AS ' + paresReferenciasSQL)
+        // Las fichas de versiones anteriores todavía incluyen esas coincidencias.
+        for (const { a, b } of this.all('SELECT a,b FROM pares EXCEPT SELECT a,b FROM pares_referencias'))
+          this.run('UPDATE refs SET pendiente=1 WHERE id IN (?,?)', a, b)
       }
       // El trabajo de descarga y la reserva de Astra son independientes del uso de la ficha.
       if (!columns.includes('tarea')) {
@@ -430,6 +440,33 @@ export class Biblioteca {
       }
     } while (this.get("SELECT 1 FROM refs WHERE tarea='Pendiente'"))
   }
+  compararFuentes(row, datos) {
+    if (esProyecto(row)) return []
+    // Filtrar antes de calcular la frecuencia de las palabras en la biblioteca.
+    const indice = this.db.prepare(
+      `SELECT datos FROM refs WHERE datos IS NOT NULL AND id<>? AND NOT (${enMisProyectos})`,
+    )
+    const anteriores = []
+    for (const r of indice.iterate(datos.id)) {
+      const previo = parse(r.datos)
+      if (datos.origen !== 'Catálogo' || previo.origen !== 'Catálogo') anteriores.push(vector(previo))
+    }
+    return comparar(vector(datos), anteriores)
+  }
+  guardarPares(datos, similares, afectados) {
+    const { id } = datos
+    for (const x of similares) {
+      const [a, b] = datos.origen === 'Catálogo' ? [x.id, id] : [id, x.id]
+      if (this.get('SELECT 1 FROM pares WHERE a=? AND b=?', b, a)) continue
+      this.run(
+        'INSERT INTO pares VALUES(?,?,?,NULL) ON CONFLICT(a,b) DO UPDATE SET detalle=excluded.detalle',
+        a,
+        b,
+        asJson({ ...x, comparado: id }),
+      )
+      afectados.add(x.id)
+    }
+  }
   async work(row, lote) {
     const { id, archivo } = row,
       controller = new AbortController(),
@@ -457,7 +494,7 @@ export class Biblioteca {
         this.loader,
       )
       signal.throwIfAborted()
-      progress(97, 'Comparando con la biblioteca')
+      progress(97, esProyecto(row) ? 'Guardando proyecto' : 'Comparando con la biblioteca')
       const estado = datos.proyecto ? 'Utilizado' : row.estado
       const previa = parse(row.datos)
       for (const etiqueta of ['historia', 'reel', 'carrusel']) {
@@ -487,13 +524,7 @@ export class Biblioteca {
         datos.srt = datos.carpeta + '/' + subtitulo
       }
       // Leer el índice después del último await evita volver a vincular una ficha recién eliminada.
-      const anteriores = []
-      const indice = this.db.prepare('SELECT datos FROM refs WHERE datos IS NOT NULL AND id<>?')
-      for (const r of indice.iterate(id)) {
-        const previo = parse(r.datos)
-        if (datos.origen !== 'Catálogo' || previo.origen !== 'Catálogo') anteriores.push(vector(previo))
-      }
-      const similar = comparar(vector(datos), anteriores)
+      const similares = this.compararFuentes(row, datos)
       const afectados = new Set([id])
       this.transaction(() => {
         this.run(
@@ -504,17 +535,7 @@ export class Biblioteca {
           id,
         )
         if (datos.proyecto) this.vincularHistoria(datos.proyecto, afectados)
-        for (const x of similar) {
-          const [a, b] = datos.origen === 'Catálogo' ? [x.id, id] : [id, x.id]
-          if (this.get('SELECT 1 FROM pares WHERE a=? AND b=?', b, a)) continue
-          this.run(
-            'INSERT INTO pares VALUES(?,?,?,NULL) ON CONFLICT(a,b) DO UPDATE SET detalle=excluded.detalle',
-            a,
-            b,
-            asJson({ ...x, comparado: id }),
-          )
-          afectados.add(x.id)
-        }
+        this.guardarPares(datos, similares, afectados)
         for (const key of afectados) this.run('UPDATE refs SET pendiente=1 WHERE id=?', key)
       })
       for (const key of afectados) this.exportar(key)
@@ -739,7 +760,7 @@ export class Biblioteca {
           if (accion === 'producir')
             check(
               !this.get(
-                "SELECT 1 FROM pares WHERE a=? AND (decision IS NULL OR decision='Repetida')",
+                "SELECT 1 FROM pares_referencias WHERE a=? AND (decision IS NULL OR decision='Repetida')",
                 id,
               ),
               'Revisá primero los duplicados de ' + datos.titulo,
@@ -816,6 +837,11 @@ export class Biblioteca {
               id,
             )
           }
+          // Puede haber publicaciones nuevas desde que la ficha pasó a Mis proyectos.
+          if (esProyecto(row)) {
+            const actual = this.get('SELECT propia,archivada FROM refs WHERE id=?', id)
+            this.guardarPares(datos, this.compararFuentes(actual, datos), afectados)
+          }
           afectados.add(id)
         }
       }
@@ -880,7 +906,7 @@ export class Biblioteca {
     const r = this.get('SELECT * FROM refs WHERE id=?', id)
     check(r?.datos, 'La referencia todavía no está lista.')
     const datos = parse(r.datos)
-    const similares = this.all('SELECT a,b,detalle,decision FROM pares WHERE a=? OR b=?', id, id).map(
+    const similares = this.all('SELECT * FROM pares_referencias WHERE a=? OR b=?', id, id).map(
       (p) => {
         const other = p.a === id ? p.b : p.a
         const t = this.get('SELECT datos,estado,propia,archivada FROM refs WHERE id=?', other)
@@ -935,16 +961,17 @@ export class Biblioteca {
     const afectados = new Set([a, b])
     this.transaction(() => {
       check(
-        this.run('UPDATE pares SET decision=? WHERE a=? AND b=?', decision, a, b).changes,
+        this.get('SELECT 1 FROM pares_referencias WHERE a=? AND b=?', a, b),
         'No se encontró ese par.',
       )
+      this.run('UPDATE pares SET decision=? WHERE a=? AND b=?', decision, a, b)
       let cambio
       if (decision === 'Repetida')
         cambio = this.run(
           "UPDATE refs SET estado='Referencia',paso='Repetida' WHERE id=? AND estado='Por utilizar' AND reservada=0 AND tarea IS NULL",
           a,
         )
-      else if (!this.get("SELECT 1 FROM pares WHERE a=? AND decision='Repetida'", a))
+      else if (!this.get("SELECT 1 FROM pares_referencias WHERE a=? AND decision='Repetida'", a))
         cambio = this.run(
           "UPDATE refs SET estado='Por utilizar',paso='Lista' WHERE id=? AND paso='Repetida' AND estado='Referencia'",
           a,
@@ -999,7 +1026,7 @@ export class Biblioteca {
     const where = ['datos IS NOT NULL']
     const params = []
     if (recientes) where.push('archivada=0 AND propia=0')
-    else if (carpeta === 'proyectos') where.push('propia=1 AND archivada=0')
+    else if (carpeta === 'proyectos') where.push(enMisProyectos)
     else {
       where.push('(propia=0 OR archivada=1) AND estado=?')
       params.push(estados.find((e) => porEstado[e] === carpeta))
@@ -1061,15 +1088,15 @@ export class Biblioteca {
     return { total, carpetas, items: result }
   }
   cantidadPares() {
-    return this.get('SELECT count(*) n FROM pares WHERE decision IS NULL AND ' + parVisible).n
+    return this.get('SELECT count(*) n FROM pares_referencias WHERE decision IS NULL AND ' + parVisible).n
   }
   pares(resueltos = false) {
     return this.all(
-      'SELECT * FROM pares WHERE decision IS ' +
+      'SELECT a,b,detalle,decision FROM pares_referencias WHERE decision IS ' +
         (resueltos ? 'NOT ' : '') +
         'NULL AND ' +
         parVisible +
-        ' ORDER BY rowid DESC',
+        ' ORDER BY orden DESC',
     ).map((p) => ({ ...p, ...parse(p.detalle), detalle: undefined }))
   }
   espacio() {
