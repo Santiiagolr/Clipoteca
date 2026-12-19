@@ -172,6 +172,28 @@ test('TikTok valida el ID y todas las imágenes en orden para las publicaciones 
   assert.throws(() => datosFotos(item, id))
 })
 
+test('Abrir archivos sigue la carpeta actual de cada ficha de Instagram y TikTok', (t) => {
+  const carpeta = fs.mkdtempSync(path.join(home, 'Biblioteca con espacios - '))
+  const lib = new Biblioteca({ ...defaults, carpeta })
+  t.after(() => lib.db.close())
+  for (const [origen, id] of [['Instagram', 'Ejemplo_1'], ['TikTok', 'tt_7123456789012345678']]) {
+    const datos = { id, origen, tipo: 'Reel', titulo: 'Café, azúcar y té', placas: [] }
+    lib.run(
+      "INSERT INTO refs (id,archivo,entrada,estado,datos) VALUES(?,?,'{}','Por utilizar',?)",
+      id, id, JSON.stringify(datos),
+    )
+    lib.exportar(id)
+    const inicial = lib.carpetaFicha(id)
+    assert.equal(inicial, path.join(carpeta, 'Por utilizar', datos.titulo + ' - ' + id))
+    lib.organizar('producir', [lib.detail(id)])
+    const actual = lib.carpetaFicha(id)
+    assert.equal(actual, path.join(carpeta, 'En producción', path.basename(inicial)))
+    assert.equal(JSON.parse(fs.readFileSync(path.join(actual, 'Ficha.json'), 'utf8')).id, id)
+    fs.renameSync(actual, actual + ' movida')
+    assert.throws(() => lib.carpetaFicha(id), /No se encontró la carpeta/)
+  }
+})
+
 test('Los enlaces manuales son privados, independientes por post y se conservan al reabrir', (t) => {
   const carpeta = fs.mkdtempSync(path.join(home, 'manual-'))
   const settings = { ...defaults, carpeta }

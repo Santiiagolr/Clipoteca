@@ -82,17 +82,22 @@ async function start() {
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
     })
     win.setMenu(null)
-    backend.on('message', async ({ selector, clase, tipo }) => {
-      if (!selector || !win || win.isDestroyed()) return
+    backend.on('message', async ({ solicitud, carpeta, clase, tipo }) => {
+      if (!solicitud || !win || win.isDestroyed()) return
       try {
+        if (carpeta) {
+          const error = await shell.openPath(carpeta)
+          if (backend.connected) backend.send({ solicitud, error: !!error })
+          return
+        }
         const { canceled, filePaths } = await dialog.showOpenDialog(win, {
           title: 'Enlazar con ' + tipo[0].toUpperCase() + tipo.slice(1),
           buttonLabel: 'Enlazar',
           properties: [clase === 'carpeta' ? 'openDirectory' : 'openFile'],
         })
-        if (backend.connected) backend.send({ selector, destino: canceled ? null : filePaths[0] })
+        if (backend.connected) backend.send({ solicitud, destino: canceled ? null : filePaths[0] })
       } catch {
-        if (backend.connected) backend.send({ selector, error: true })
+        if (backend.connected) backend.send({ solicitud, error: true })
       }
     })
     win.webContents.on('will-navigate', (event, url) => {

@@ -53,24 +53,25 @@ for (const name of ['inter', 'playfair-display'])
     ),
   )
 function abrir(dest) {
-  const child = spawn('explorer.exe', [dest], { windowsHide: true, detached: true, stdio: 'ignore' })
+  const child = spawn('explorer.exe', [dest], { detached: true, stdio: 'ignore' })
   child.unref()
+}
+function solicitarEscritorio(datos, fallo) {
+  const solicitud = randomUUID()
+  return new Promise((resolve, reject) => {
+    const recibir = (respuesta) => {
+      if (respuesta.solicitud !== solicitud) return
+      process.off('message', recibir)
+      if (respuesta.error) reject(Error(fallo))
+      else resolve(respuesta.destino)
+    }
+    process.on('message', recibir)
+    process.send({ solicitud, ...datos })
+  })
 }
 // El navegador sólo indica qué elegir. La ruta va del selector nativo a SQLite.
 async function seleccionarDestino(tipo, clase) {
-  if (process.send) {
-    const selector = randomUUID()
-    return new Promise((resolve, reject) => {
-      const recibir = (respuesta) => {
-        if (respuesta.selector !== selector) return
-        process.off('message', recibir)
-        if (respuesta.error) reject(Error('No se pudo abrir el selector.'))
-        else resolve(respuesta.destino)
-      }
-      process.on('message', recibir)
-      process.send({ selector, tipo, clase })
-    })
-  }
+  if (process.send) return solicitarEscritorio({ tipo, clase }, 'No se pudo abrir el selector.')
   // Inicio independiente con node servidor.mjs en Windows, sin proceso padre Electron.
   const elegir = clase === 'carpeta'
     ? '$dlg = New-Object System.Windows.Forms.FolderBrowserDialog; $prop = "SelectedPath"'
@@ -348,15 +349,15 @@ async function api(name, b) {
         fs.mkdirSync(path.join(root(), folder), { recursive: true })
       abrir(root())
       break
-    case 'carpeta':
-      abrir(
-        b.id
-          ? ruta(lib.dir, lib.detail(b.id).carpeta)
-          : b.produccion
-            ? path.join(lib.dir, 'Por utilizar')
-            : lib.dir,
-      )
+    case 'carpeta': {
+      const carpeta = b.id
+        ? lib.carpetaFicha(b.id)
+        : b.produccion ? path.join(lib.dir, 'Por utilizar') : lib.dir
+      if (process.send)
+        await solicitarEscritorio({ carpeta }, 'No se pudo abrir la carpeta en el Explorador de archivos.')
+      else abrir(carpeta)
       break
+    }
     case 'proyecto': {
       const p = lib.detail(b.id).proyecto
       check(p && proyectos().some((t) => t.proyecto === p), 'El proyecto ya no está disponible.')

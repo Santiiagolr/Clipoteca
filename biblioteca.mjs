@@ -912,6 +912,16 @@ export class Biblioteca {
       versionFicha: this.versionFicha(r),
     }
   }
+  carpetaFicha(id) {
+    const { carpeta } = this.detail(id)
+    check(carpeta, 'La ficha aún no tiene carpeta. Usá Sincronizar carpetas.')
+    const destino = ruta(this.dir, carpeta)
+    check(
+      fs.lstatSync(destino, { throwIfNoEntry: false })?.isDirectory(),
+      'No se encontró la carpeta de la ficha. Si la moviste, devolvela a su ubicación.',
+    )
+    return destino
+  }
   exportar(id) {
     const r = this.detail(id)
     const viejos = guardar(this.dir, r)
