@@ -326,7 +326,6 @@ function clearFilters() {
   $('#buscar').value = ''
   $('#estado').value = ''
   $('#soloReservadas').checked = false
-  $('#coleccion').value = ''
   linkFilter.clear()
   tagFilter.clear()
 }
@@ -417,9 +416,7 @@ async function library() {
     enlace = linkFilter.value(),
     etiqueta = tagFilter.value()
   $('output[for="estado"]').value = $('#estado').selectedOptions[0].textContent
-  const coleccion = $('#coleccion').value
   const r = await api('lista', {
-    coleccion,
     buscar, estado, enlace, etiqueta, soloReservadas, carpeta: shelf, ocultos: hiddenTypes, limit,
   })
   if (seq !== version) return
@@ -429,8 +426,7 @@ async function library() {
     if (key === shelf) a.setAttribute('aria-current', 'page')
     else a.removeAttribute('aria-current')
   }
-  refrescarColecciones(r.colecciones,coleccion)
-  $('#filtered').hidden = !coleccion && !buscar.trim() && !estado && !enlace && !etiqueta && !soloReservadas && !hiddenTypes.length
+  $('#filtered').hidden = !buscar.trim() && !estado && !enlace && !etiqueta && !soloReservadas && !hiddenTypes.length
   $('#total').textContent = r.total === 1 ? '1 resultado' : r.total + ' resultados'
   visible = r.items
   for (const row of visible) {

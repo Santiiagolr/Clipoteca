@@ -1,6 +1,6 @@
 'use strict'
 // Se carga antes de ui.js. La vista comparte el cliente local y sus diálogos.
-let listas = [], boardData, boardSeq = 0
+let boardData, boardSeq = 0
 const formato = tipo => tipo[0].toUpperCase() + tipo.slice(1)
 const htmlOpciones = (items, valor) => items.map(s =>
   `<option value="${esc(s)}" ${s === valor ? 'selected' : ''}>${esc(s)}</option>`).join('')
@@ -14,13 +14,11 @@ function abrirPanel(titulo, html) {
 }
 function accionesExtra(r) {
   const listo = r.estado === 'Por utilizar' && !r.reservada && !r.tarea && !esProyecto(r)
-  return (listo ? `<button data-pedir="${esc(r.id)}">${ico('sparkles')}Preparar con IA</button>` : '') +
-    `<button data-listas="${esc(r.id)}">${ico('folder-plus')}Colecciones</button>`
+  return listo ? `<button data-pedir="${esc(r.id)}">${ico('sparkles')}Preparar con IA</button>` : ''
 }
 function accionesSeleccion(rows) {
   if (!rows.length) return ''
-  return (shelf === 'produccion' ? `<button class="primary" data-pedir="lote">${ico('sparkles')}Preparar con IA</button>` : '') +
-    `<button data-listas="lote">${ico('folder-plus')}Colecciones</button>`
+  return shelf === 'produccion' ? `<button class="primary" data-pedir="lote">${ico('sparkles')}Preparar con IA</button>` : ''
 }
 function extracto(m) {
   if (!m) return ''
@@ -56,47 +54,6 @@ function mostrarTexto(name) {
   content.replaceChildren(texto.slice(0,i),mark,texto.slice(i+hit[0].length))
   requestAnimationFrame(()=>{ if (mark.isConnected) content.scrollTop = mark.getBoundingClientRect().top - content.getBoundingClientRect().top - 34 })
 }
-function refrescarColecciones(arr,id) {
-  listas = arr
-  const filtro = $('#coleccion')
-  filtro.innerHTML = '<option value="">Todas las colecciones</option>' + arr.map(c=>
-    `<option value="${c.id}">${esc(c.nombre)}</option>`).join('')
-  filtro.value = listas.some(c=>c.id===id) ? id : ''
-}
-async function editarListas(ids = []) {
-  const r = await api('lista',{carpeta:shelf,limit:0})
-  refrescarColecciones(r.colecciones,$('#coleccion').value)
-  const actuales = ids.length===1 ? (await api('detalle',{id:ids[0]})).enColecciones : []
-  const pintar = (editar = '')=>{
-    const panel = abrirPanel(ids.length ? 'Colecciones · '+ids.length+' seleccionados' : 'Gestionar colecciones', `
-      <form id="crearLista" class="row"><input required maxlength="64" placeholder="Nombre de la colección" aria-label="Nombre de la colección" value="${esc(listas.find(x=>x.id===editar)?.nombre)}">
-        <button class="primary">${editar?'Guardar nombre':'Crear colección'}</button></form>
-      ${listas.map(c=>`<div class="filaLista"><strong>${esc(c.nombre)}</strong><div class="row">${
-        ids.length ? (ids.length>1 || !actuales.includes(c.id) ? `<button data-lista="agregar" data-ref="${c.id}">Agregar</button>` : '') +
-          (ids.length>1 || actuales.includes(c.id) ? `<button data-lista="quitar" data-ref="${c.id}">Quitar</button>` : '') :
-          `<button data-lista="nombre" data-ref="${c.id}">Renombrar</button><button data-lista="borrar" data-ref="${c.id}">Eliminar colección</button>`
-      }</div></div>`).join('') || '<p>Creá una colección para agrupar publicaciones sin moverlas de carpeta.</p>'}`)
-    $('#crearLista').onsubmit = async e=>{
-      e.preventDefault()
-      const res = await api('colecciones',{accion:editar?'renombrar':'crear',coleccion:editar,nombre:e.target.querySelector('input').value})
-      if (ids.length && !editar) await api('colecciones',{accion:'asignar',coleccion:res.id,ids,valor:true})
-      await poll(true)
-      await editarListas(ids)
-    }
-    panel.querySelectorAll('[data-lista]').forEach(btn=>btn.onclick=async()=>{
-      const { lista,ref }=btn.dataset
-      if (lista==='nombre') return pintar(ref)
-      if (lista==='borrar' && !confirm('¿Eliminar esta colección? Se conservarán todas las fichas.')) return
-      await api('colecciones',{accion:lista==='borrar'?'borrar':'asignar',coleccion:ref,ids,valor:lista==='agregar'})
-      if ($('#coleccion').value===ref && lista==='borrar') $('#coleccion').value=''
-      await poll(true)
-      await editarListas(ids)
-      notify(lista==='borrar'?'Colección eliminada':'Colección actualizada')
-    })
-  }
-  pintar()
-}
-
 function presentarPedido(texto, copiar = false) {
   abrirPanel('Pedido de producción',`<p>${copiar?'Las referencias ya están reservadas. Pegá el pedido en tu herramienta de IA.':'Consultá las piezas y sus estados antes de retomar el trabajo.'}</p>
     <textarea aria-label="Pedido" rows="10" readonly id="textoPedido">${esc(texto)}</textarea>
@@ -254,8 +211,6 @@ async function revisarArchivos() {
 function iniciarTablero() {
   const panel=$('#herramientas')
   panel.addEventListener('close',()=>{if (!panel.open) panel.querySelectorAll('video').forEach(v=>v.remove())})
-  $('#coleccion').onchange=filterChange
-  $('#colecciones').onclick=()=>editarListas()
   $('#vinculaciones').onclick=revisarArchivos
   $('#verPiezas').onchange=mostrarTablero
   $('#iniciarPedido').onclick=()=>{
@@ -265,12 +220,10 @@ function iniciarTablero() {
   document.addEventListener('click',async ev=>{
     const b=ev.target.closest('button')
     if (!b) return
-    const {pedir,listas:lista,verpieza}=b.dataset
-    if (pedir || lista) {
-      const id=pedir || lista
+    const {pedir:id,verpieza}=b.dataset
+    if (id) {
       const rows = id==='lote' && b.closest('#bulk') ? selectedRows() : [actual?.id===id ? actual : (visible.find(x=>x.id===id) || await api('detalle',{id}))]
       closeMenus()
-      if (lista) return editarListas(rows.map(x=>x.id))
       await prepararPedido(rows)
     }
     if (verpieza) await verPieza(verpieza)

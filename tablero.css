@@ -5,7 +5,7 @@
   gap:12px;
 }
 #organizador {margin:0 0 18px}
-#organizador select {padding:9px;max-width:235px;font-size:.92rem}
+#organizador:not(:has(button:not([hidden]))) {display:none}
 #iniciarPedido,#vinculaciones {margin-left:auto}
 .fragmento {display:block;line-height:1.5;font-size:.87rem;overflow-wrap:anywhere;color:var(--muted)}
 .fragmento b {display:block;color:var(--ink);margin:5px 0}
@@ -21,7 +21,6 @@ mark {background:#ffe39d;color:#152435;border-radius:3px}
 #herramientas :is(input,select,textarea) {font-weight:400;width:100%}
 #herramientas input[type=checkbox] {width:17px;flex-shrink:0}
 #herramientas textarea {line-height:1.55;resize:vertical}
-#crearLista input {flex:1}
 #crearPedido,.fichaPieza>div {display:grid;gap:18px;align-content:start;min-width:0}
 .encargo {border:1px solid var(--line);border-radius:12px;padding:16px;min-width:0;margin:0}
 .encargo legend {padding:0 8px;font-weight:650;max-width:100%}

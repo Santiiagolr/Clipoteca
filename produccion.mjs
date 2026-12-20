@@ -21,11 +21,8 @@ export function instalarProduccion(db) {
       DELETE FROM pedidos WHERE id=OLD.pedido AND NOT EXISTS(SELECT 1 FROM piezas WHERE pedido=OLD.pedido);
     END;
     DROP TABLE IF EXISTS favoritos;
-    CREATE TABLE IF NOT EXISTS colecciones(id TEXT PRIMARY KEY,nombre TEXT NOT NULL UNIQUE COLLATE NOCASE);
-    CREATE TABLE IF NOT EXISTS coleccion_refs(
-      coleccion TEXT REFERENCES colecciones(id) ON DELETE CASCADE,
-      post TEXT REFERENCES refs(id) ON DELETE CASCADE,PRIMARY KEY(coleccion,post));
-    CREATE INDEX IF NOT EXISTS coleccion_post ON coleccion_refs(post);
+    DROP TABLE IF EXISTS coleccion_refs;
+    DROP TABLE IF EXISTS colecciones;
   `)
 }
 
@@ -33,37 +30,6 @@ function texto(s = '', max = 2000) {
   check(typeof s === 'string' && s.length <= max, 'Revisá la longitud del texto.')
   return s.trim()
 }
-export function colecciones(lib) {
-  return lib.all('SELECT * FROM colecciones ORDER BY nombre COLLATE NOCASE')
-}
-export function organizarColeccion(lib, { accion, coleccion, nombre, ids, valor }) {
-  const id = accion === 'crear' ? randomUUID() : coleccion
-  lib.transaction(() => {
-    if (accion !== 'crear')
-      check(lib.get('SELECT 1 FROM colecciones WHERE id=?', id), 'La colección ya no existe.')
-    if (accion === 'crear' || accion === 'renombrar') {
-      const n = texto(nombre, 64)
-      check(n && !colecciones(lib).some(c => c.id !== id && c.nombre.toLowerCase() === n.toLowerCase()),
-        'Elegí un nombre único para la colección.')
-      if (accion === 'crear') lib.run('INSERT INTO colecciones VALUES(?,?)', id, n)
-      else lib.run('UPDATE colecciones SET nombre=? WHERE id=?', n, id)
-      return
-    }
-    if (accion === 'borrar') {
-      lib.run('DELETE FROM colecciones WHERE id=?', id)
-      return
-    }
-    check(accion === 'asignar' && Array.isArray(ids) && ids.length > 0 &&
-      ids.length <= 500 && typeof valor === 'boolean', 'Selección inválida.')
-    for (const post of ids) {
-      check(lib.get('SELECT 1 FROM refs WHERE id=? AND datos IS NOT NULL', post), 'La selección cambió.')
-      lib.run(valor ? 'INSERT OR IGNORE INTO coleccion_refs VALUES(?,?)' :
-        'DELETE FROM coleccion_refs WHERE coleccion=? AND post=?', id, post)
-    }
-  })
-  return { id, colecciones: colecciones(lib) }
-}
-
 function registrar(lib, pedido, post, tipo) {
   lib.run('INSERT INTO historial_produccion SELECT pedido,post,tipo,actualizada,etapa,proyecto FROM piezas WHERE pedido=? AND post=? AND tipo=?', pedido, post, tipo)
 }

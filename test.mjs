@@ -12,7 +12,7 @@ const { Biblioteca, defaults } = await import('./biblioteca.mjs')
 const { originales, root, enlaces, deps, crearResolver } = await import('./util.mjs')
 const { historicos, proyectos, indiceProyectos } = await import('./catalogo.mjs')
 
-const { crearPedido, avanzar, tablero, organizarColeccion, leerPedido } = await import('./produccion.mjs')
+const { crearPedido, avanzar, tablero, leerPedido } = await import('./produccion.mjs')
 const { buscar, normalizar } = await import('./busqueda.mjs')
 const { fuentes, revisarMedios, elegirMedio } = await import('./catalogo.mjs')
 
@@ -885,11 +885,9 @@ test('Cada pieza requiere revisión humana y el post se libera con la última ap
 
 test('Reservas anteriores, filtros acumulables y eliminación directa con limpieza de dependencias', t => {
   const lib=bibliotecaDePrueba(t)
-  const {id:coleccion}=organizarColeccion(lib,{accion:'crear',nombre:'Ideas'})
-  organizarColeccion(lib,{accion:'asignar',coleccion,ids:['Uno','Tres'],valor:true})
   lib.organizar('producir',[lib.detail('Uno')])
   assert.equal(tablero(lib).grupos[0].piezas[0].tipo,'Sin pedido')
-  const consulta={carpeta:'produccion',coleccion,soloReservadas:true,tipo:'Foto',buscar:'ejémplo'}
+  const consulta={carpeta:'produccion',soloReservadas:true,tipo:'Foto',buscar:'ejémplo'}
   assert.deepEqual(lib.lista(consulta).items.map(x=>x.id),['Uno'])
   const {id:pedido}=crearPedido(lib,{fichas:[solicitar(lib,'Uno',['historia'])],adoptar:true})
   avanzar(lib,{id:'Uno',tipo:'historia',pedido,etapa:'Cancelado',revision:0},true)
@@ -901,10 +899,10 @@ test('Reservas anteriores, filtros acumulables y eliminación directa con limpie
   assert.throws(()=>lib.organizar('eliminar',[f]),/Confirmá/)
   lib.organizar('eliminar',[f],true)
   assert(!fs.existsSync(carpeta))
-  for(const tabla of ['piezas','historial_produccion','coleccion_refs'])
+  for(const tabla of ['piezas','historial_produccion'])
     assert.equal(lib.get('SELECT count(*) n FROM '+tabla+' WHERE post=?','Uno').n,0)
   assert.equal(lib.get('SELECT count(*) n FROM pedidos').n,0)
-  assert.equal(lib.lista({carpeta:'produccion',coleccion}).total,1)
+  assert.equal(lib.lista({carpeta:'produccion'}).total,2)
   assert.deepEqual(lib.all('PRAGMA foreign_key_check'),[])
 })
 

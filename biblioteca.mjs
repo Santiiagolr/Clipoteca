@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { sha, atomic, check, mkdir, json, now, originales, enlaces } from './util.mjs'
 import { comparar } from './similitud.mjs'
 import { historicos, proyectos, historiasLocales } from './catalogo.mjs'
-import { instalarProduccion, abandonar, colecciones } from './produccion.mjs'
+import { instalarProduccion, abandonar } from './produccion.mjs'
 import { buscar as buscarTexto, normalizar } from './busqueda.mjs'
 import { Lote } from './lote.mjs'
 
@@ -1007,7 +1007,7 @@ export class Biblioteca {
   lista({
     buscar = '',
     soloHistoria = false,
-    soloReservadas = false, coleccion = '',
+    soloReservadas = false,
     etiqueta = '',
     enlace = '',
     estado = '',
@@ -1053,12 +1053,8 @@ export class Biblioteca {
       params.push(estado)
     }
     if (filtrarReservas) where.push('reservada=1')
-    if (coleccion) {
-      where.push('id IN (SELECT post FROM coleccion_refs WHERE coleccion=?)')
-      params.push(coleccion)
-    }
     // Sin filtros de contenido SQLite puede traer directamente la página solicitada.
-    const filtrar = q || coleccion || soloHistoria || etiqueta || tipo || ocultos.length || enlace
+    const filtrar = q || soloHistoria || etiqueta || tipo || ocultos.length || enlace
     if (filtrar) total = 0
     else params.push(limit, offset)
     const consulta = this.db.prepare(`SELECT id,creada,actualizada,estado,tarea,reservada,archivada,propia,datos,
@@ -1093,7 +1089,7 @@ export class Biblioteca {
         versionFicha: this.versionFicha(r, d),
       })
     }
-    return { total, carpetas, items: result, colecciones:colecciones(this) }
+    return { total, carpetas, items: result }
   }
   cantidadPares() {
     return this.get('SELECT count(*) n FROM pares_referencias WHERE decision IS NULL AND ' + parVisible).n

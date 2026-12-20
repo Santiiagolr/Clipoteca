@@ -8,7 +8,7 @@ import { Biblioteca, defaults, accionesEtiqueta } from './biblioteca.mjs'
 import { accesoProyecto, proyectos, fuentes } from './catalogo.mjs'
 import { sesion, acceso } from './instagram.mjs'
 import { descargarRed, esRed } from './redes.mjs'
-import { crearPedido, leerPedido, tablero, avanzar, organizarColeccion } from './produccion.mjs'
+import { crearPedido, leerPedido, tablero, avanzar } from './produccion.mjs'
 import { revisarMedios, elegirMedio } from './catalogo.mjs'
 import { servirVideo, relacionados, medioFicha } from './medios.mjs'
 import { randomUUID } from 'node:crypto'
@@ -193,8 +193,6 @@ async function api(name, b) {
     case 'retirar':
       lib.retirar(b.id)
       break
-    case 'colecciones':
-      return organizarColeccion(lib,b)
     case 'crear-pedido':
       return crearPedido(lib,b)
     case 'tablero':
@@ -256,7 +254,6 @@ async function api(name, b) {
     case 'detalle': {
       const { fuente, ...ficha } = lib.detail(b.id)
       return { ...ficha, relacionados:relacionados(lib,ficha), videoDisponible:!!medioFicha(lib,videos,b.id),
-        enColecciones:lib.all('SELECT coleccion FROM coleccion_refs WHERE post=?',b.id).map(x=>x.coleccion),
         proyectos: proyectos().map((p) => p.proyecto) }
     }
     case 'estado':
