@@ -35,13 +35,25 @@
       <section id="biblioteca" hidden>
         <div class="heading">
           <h1>Biblioteca</h1>
-          <a class="btn primary" href="#descargar"
-            ><img class="ico" src="/icons/plus.svg" alt="" />Agregar enlaces</a
-          >
+          <div id="organizador" role="group" aria-label="Acciones de la biblioteca">
+            <button id="select" aria-pressed="false">
+              <img class="ico" src="/icons/square-check.svg" alt="" />Seleccionar
+            </button>
+            <button id="vinculaciones" hidden>
+              <img class="ico" src="/icons/link-2.svg" alt="" />Revisar vinculaciones
+            </button>
+            <button id="iniciarPedido" hidden>
+              <img class="ico" src="/icons/sparkles.svg" alt="" />Preparar con IA
+            </button>
+            <a class="btn primary" href="#descargar">
+              <img class="ico" src="/icons/plus.svg" alt="" />Agregar enlaces
+            </a>
+          </div>
         </div>
         <div class="shelves">
           <div class="folders" role="group" aria-label="Carpetas de la biblioteca">
             <a href="#biblioteca/produccion" data-shelf="produccion"
+              title="Las fichas marcadas como «Por utilizar» aparecen acá automáticamente."
               ><img class="ico" src="/icons/clapperboard.svg" alt="" />Por utilizar <span></span
             ></a>
             <a href="#biblioteca/utilizados" data-shelf="utilizados"
@@ -54,9 +66,14 @@
               ><img class="ico" src="/icons/images.svg" alt="" />Referencias <span></span
             ></a>
           </div>
-          <button class="plain" id="select" aria-pressed="false">
-            <img class="ico" src="/icons/square-check.svg" alt="" />Seleccionar
-          </button>
+          <div id="productionNote" role="group" aria-label="Acciones de carpeta" hidden>
+            <button class="plain" data-act="sincronizar" aria-label="Sincronizar carpetas" title="Sincronizar carpetas">
+              <img class="ico" src="/icons/refresh-cw.svg" alt="" /><span>Sincronizar carpetas</span>
+            </button>
+            <button class="plain" data-production="1" aria-label="Abrir Por utilizar" title="Abrir Por utilizar">
+              <img class="ico" src="/icons/folder-open.svg" alt="" /><span>Abrir Por utilizar</span>
+            </button>
+          </div>
         </div>
         <div class="filters">
           <label class="search"
@@ -66,54 +83,47 @@
               placeholder="Buscar por tema, cuenta o texto…"
               aria-label="Buscar referencias"
           /></label>
-          <div class="filterControl" id="filtroEnlace" hidden>
-            <span>Filtra por enlace</span>
-            <details id="enlace" class="dropdown">
-              <summary class="filterIcon" aria-label="Filtra por enlace" title="Elegir enlaces">
-                <img class="ico" src="/icons/link-2.svg" alt="" />
-              </summary>
-              <div class="popup">
-                <strong>Enlaces</strong>
-                <div role="radiogroup" aria-label="Enlaces"></div>
-                <button class="plain filterReset">Sin filtrar</button>
-              </div>
-            </details>
-            <output for="enlace">Sin filtrar</output>
-          </div>
-          <div class="filterControl">
-            <span>Filtra por tipo</span>
-            <details id="tipo" class="dropdown">
-              <summary class="filterIcon" aria-label="Filtra por tipo" title="Elegir tipos visibles">
-                <img class="ico" src="/icons/list-filter.svg" alt="" />
-              </summary>
-              <div class="popup" id="types">
-                <strong>Tipos visibles</strong>
-                <div id="typeChoices"></div>
-                <button class="plain filterReset" id="allTypes">Mostrar todos</button>
-              </div>
-            </details>
-            <output id="tiposVisibles">Todos los tipos</output>
-          </div>
-          <div class="filterControl" id="filtroEtiqueta" hidden>
-            <span>Filtra por Etiqueta</span>
-            <details id="etiqueta" class="dropdown">
-              <summary class="filterIcon" aria-label="Filtra por Etiqueta" title="Elegir etiqueta">
-                <img class="ico" src="/icons/tag.svg" alt="" />
-              </summary>
-              <div class="popup">
-                <strong>Etiquetas</strong>
-                <div role="radiogroup" aria-label="Etiquetas"></div>
-                <button class="plain filterReset">Sin filtrar</button>
-              </div>
-            </details>
-            <output for="etiqueta">Sin filtrar</output>
-          </div>
-          <label class="tick" id="filtroReserva" hidden>
-            <input id="soloReservadas" type="checkbox" />Solo reservados
-          </label>
-          <div class="filterControl" id="filtroEstado" hidden>
-            <span>Filtra por estado</span>
-            <div class="filterIcon" title="Elegir estado">
+          <div class="filterOptions" role="group" aria-label="Filtros de la biblioteca">
+            <div class="filterControl" id="filtroEnlace" hidden>
+              <details id="enlace" class="dropdown">
+                <summary aria-describedby="enlaceVisible" aria-label="Filtra por enlace" title="Elegir enlaces">
+                  <img class="ico" src="/icons/link-2.svg" alt="" />
+                  <output id="enlaceVisible" for="enlace">Enlace</output>
+                </summary>
+                <div class="popup">
+                  <strong>Enlaces</strong>
+                  <div role="radiogroup" aria-label="Enlaces"></div>
+                  <button class="plain filterReset">Sin filtrar</button>
+                </div>
+              </details>
+            </div>
+            <div class="filterControl">
+              <details id="tipo" class="dropdown">
+                <summary aria-describedby="tiposVisibles" aria-label="Filtra por tipo" title="Elegir tipos visibles">
+                  <img class="ico" src="/icons/list-filter.svg" alt="" />
+                  <output id="tiposVisibles" for="tipo">Todos los tipos</output>
+                </summary>
+                <div class="popup" id="types">
+                  <strong>Tipos visibles</strong>
+                  <div id="typeChoices"></div>
+                  <button class="plain filterReset" id="allTypes">Mostrar todos</button>
+                </div>
+              </details>
+            </div>
+            <div class="filterControl" id="filtroEtiqueta" hidden>
+              <details id="etiqueta" class="dropdown">
+                <summary aria-describedby="etiquetaVisible" aria-label="Filtra por etiqueta" title="Elegir etiqueta">
+                  <img class="ico" src="/icons/tag.svg" alt="" />
+                  <output id="etiquetaVisible" for="etiqueta">Etiqueta</output>
+                </summary>
+                <div class="popup">
+                  <strong>Etiquetas</strong>
+                  <div role="radiogroup" aria-label="Etiquetas"></div>
+                  <button class="plain filterReset">Sin filtrar</button>
+                </div>
+              </details>
+            </div>
+            <div class="selectFilter" id="filtroEstado" hidden>
               <img class="ico" src="/icons/circle-check.svg" alt="" />
               <select id="estado" aria-label="Estado">
                 <option value="">Todos los estados</option>
@@ -122,12 +132,10 @@
                 <option>Referencia</option>
               </select>
             </div>
-            <output for="estado">Todos los estados</output>
+            <label class="tick" id="filtroReserva" hidden>
+              <input id="soloReservadas" type="checkbox" />Solo reservados
+            </label>
           </div>
-        </div>
-        <div id="organizador">
-          <button id="vinculaciones" hidden><img class="ico" src="/icons/link-2.svg" alt="">Revisar vinculaciones</button>
-          <button id="iniciarPedido" class="primary" hidden><img class="ico" src="/icons/sparkles.svg" alt="">Preparar con IA</button>
         </div>
         <div class="row" id="filtered" hidden>
           <span id="total" role="status"></span><button class="plain" id="reset">Limpiar filtros</button>
@@ -136,13 +144,6 @@
           <label class="tick"><input id="pickAll" type="checkbox" />Marcar visibles</label>
           <span id="picked" role="status"></span>
           <div id="bulk" class="row"></div>
-        </div>
-        <div class="row" id="productionNote" hidden>
-          <p>Las fichas marcadas como «Por utilizar» aparecen acá automáticamente.</p>
-          <button data-act="sincronizar">Sincronizar carpetas</button>
-          <button data-production="1">
-            <img class="ico" src="/icons/folder-open.svg" alt="" />Abrir Por utilizar
-          </button>
         </div>
         <div id="grid" class="grid"></div>
         <div class="pager"><button id="more" hidden>Mostrar más</button></div>

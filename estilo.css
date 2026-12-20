@@ -302,7 +302,6 @@ main {
 .heading,
 .row,
 .line,
-.filters,
 .top,
 .tabs {
   display: flex;
@@ -348,70 +347,148 @@ p {
   flex-wrap: wrap;
   gap: 10px;
 }
-.filters {
-  align-items: flex-end;
-  margin-bottom: 22px;
-  gap: 18px;
+#biblioteca .heading {
+  margin: 30px 0 21px;
+  flex-wrap: wrap;
 }
-.filterControl {
-  position: relative;
-  display: grid;
-  grid-template-columns: 42px minmax(0, 1fr);
-  gap: 6px 9px;
+#organizador,
+#productionNote,
+.filterOptions {
+  display: flex;
   align-items: center;
-  color: light-dark(#384d60, var(--ink));
-  font-size: 0.86rem;
+  gap: 10px;
 }
-.filterControl > span {
-  grid-column: 1 / -1;
-  font-weight: 600;
+#organizador {
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+#organizador > * {
+  min-height: 42px;
+  padding: 10px 15px;
+}
+#iniciarPedido {
+  color: light-dark(#714d0f, var(--gold));
+  background: light-dark(#fff9ef, #292721);
+  border-color: light-dark(#d8bb88, #76603d);
+}
+#iniciarPedido:hover {
+  background: light-dark(#f7ead2, #3c3427);
+  border-color: var(--gold);
+}
+:root[data-theme='dark'] #iniciarPedido .ico {
+  filter: brightness(0) saturate(100%) invert(79%) sepia(37%) saturate(593%) hue-rotate(356deg);
+}
+#productionNote {
+  gap: 6px;
+  padding-bottom: 5px;
+}
+#productionNote button {
+  font-size: 0.88rem;
+  gap: 7px;
+  white-space: nowrap;
+}
+#productionNote .ico,
+.selectFilter .ico,
+.filterControl summary .ico {
+  width: 16px;
+  height: 16px;
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+.filterOptions {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+.filterControl,
+.selectFilter {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.filterControl summary,
+.selectFilter select,
+#filtroReserva {
+  height: 42px;
+  padding: 0 12px;
+  font-size: 0.91rem;
+  font-weight: 550;
+  gap: 8px;
+}
+.filterControl summary,
+#filtroReserva {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--field);
+  cursor: pointer;
+}
+.filterControl output,
+.selectFilter select {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .filterControl output {
-  font-size: 0.84rem;
-  color: var(--muted);
+  flex: 1;
+  /* El clic en el valor también debe activar el desplegable. */
+  pointer-events: none;
   user-select: none;
 }
-.filterControl .filterIcon {
-  position: relative;
-  display: grid;
-  place-items: center;
-  justify-content: center;
-  height: 42px;
-  width: 42px;
-  padding: 0;
-  border-radius: 9px;
-  background: var(--field);
-  border: 1px solid var(--line);
+.filterControl summary::after,
+.selectFilter::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+  flex: none;
+  opacity: 0.65;
+  pointer-events: none;
 }
-.filterIcon select {
-  position: absolute;
-  inset: 0;
+.filterControl details[open] summary::after {
+  transform: translateY(2px) rotate(225deg);
+}
+.selectFilter {
+  display: flex;
+  align-items: center;
+  width: 190px;
+}
+.filters > .selectFilter {
+  flex: none;
+  width: 212px;
+}
+.selectFilter select {
   width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-  padding: 0;
+  appearance: none;
+  padding: 0 32px 0 36px;
+}
+.selectFilter .ico,
+.selectFilter::after {
+  position: absolute;
+  pointer-events: none;
+}
+.selectFilter .ico {
+  left: 12px;
+  opacity: 0.7;
+}
+.selectFilter::after {
+  right: 14px;
 }
 #filtroReserva {
-  flex: none;
   margin: 0;
-  padding: 0 13px;
-  min-height: 42px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--field);
-  cursor: pointer;
+  justify-content: center;
+  white-space: nowrap;
 }
 #filtroReserva input {
   cursor: pointer;
 }
 #filtroReserva:hover,
-.filterIcon:hover {
+.selectFilter select:hover {
   background: var(--hover);
-}
-.filterIcon:has(:focus-visible) {
-  outline: 3px solid var(--gold);
-  outline-offset: 3px;
 }
 .shelves,
 .folders,
@@ -424,7 +501,7 @@ summary,
 .shelves {
   justify-content: space-between;
   border-bottom: 1px solid var(--line);
-  margin-bottom: 21px;
+  margin-bottom: 18px;
   gap: 10px;
 }
 .folders {
@@ -467,12 +544,6 @@ summary,
 #select .ico {
   opacity: 0.7;
 }
-#select {
-  margin-bottom: 4px;
-}
-#select[aria-pressed='true'] {
-  color: var(--ink);
-}
 #selection {
   background: light-dark(#e8eef3, #1c3146);
   padding: 10px 15px;
@@ -501,17 +572,9 @@ summary,
   position: relative;
 }
 .dropdown summary {
-  cursor: pointer;
   list-style: none;
-  gap: 8px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
+  cursor: pointer;
   color: var(--ink);
-  background: var(--field);
-  font-size: 0.95rem;
-  height: 100%;
-  padding: 0 14px;
-  justify-content: space-between;
 }
 .dropdown summary::-webkit-details-marker {
   display: none;
@@ -522,7 +585,8 @@ summary,
 }
 #filtroReserva:has(:checked),
 .filterControl .filtered summary,
-.filterIcon:has(option:checked:not([value=''])) {
+#select[aria-pressed='true'],
+.selectFilter select:has(option:checked:not([value=''])) {
   border-color: var(--gold);
   background: light-dark(#fff9ef, #3c3427);
 }
@@ -632,8 +696,10 @@ summary,
 }
 .cardActions summary {
   width: 34px;
+  height: 100%;
   background: var(--panel);
-  border-color: transparent;
+  border-radius: 9px;
+  border: 1px solid transparent;
   padding: 5px;
   justify-content: center;
 }
@@ -1417,60 +1483,12 @@ dialog::backdrop {
     margin: 26px 0 19px;
   }
 }
-@media (max-width: 1100px) {
-  .filters {
-    flex-wrap: wrap;
-  }
-  .filters:has(#filtroEnlace:not([hidden])) .search {
-    flex: 1 1 100%;
-  }
-}
-@media (max-width: 780px) {
-  .filterControl {
-    flex: 1 1 calc(50% - 12px);
-  }
-  #types {
-    left: auto;
-    right: 0;
-  }
-  #etiqueta .popup {
-    left: 0;
-    right: auto;
-  }
-}
 @media (max-width: 800px) {
   .grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 660px) {
-  .shelves {
-    flex-wrap: wrap;
-    border: 0;
-    gap: 12px;
-    margin-bottom: 14px;
-  }
-  .folders {
-    width: 100%;
-    justify-content: space-between;
-    border-bottom: 1px solid var(--line);
-    gap: 5px;
-  }
-  .folders a {
-    gap: 4px;
-    font-size: 0.91rem;
-    padding-bottom: 12px;
-  }
-  .folders .ico {
-    display: none;
-  }
-  .folders a span {
-    padding: 2px 5px;
-  }
-  #select {
-    margin: 0 0 0 auto;
-    padding: 4px;
-  }
   .cardActions {
     margin-top: calc(72.464% + 5px);
     right: 5px;
@@ -1529,12 +1547,6 @@ dialog::backdrop {
     font-size: 0.92rem;
     margin-left: 4px;
   }
-  .filters {
-    gap: 9px;
-  }
-  .filterControl {
-    flex: 1 1 calc(50% - 6px);
-  }
   .cardbody {
     gap: 8px;
     padding: 11px;
@@ -1592,12 +1604,6 @@ dialog::backdrop {
     font-size: 0.9rem;
   }
 }
-@media (max-width: 365px) {
-  .folders a {
-    flex-direction: column;
-    font-size: 0.87rem;
-  }
-}
 @media (min-width: 431px) and (max-width: 550px) {
   .entry:nth-child(odd) .cardActions .popup {
     right: -32px;
@@ -1606,42 +1612,155 @@ dialog::backdrop {
     width: 182px;
   }
 }
-#productionNote {
-  margin: 0 0 18px;
+.detailActions {
   flex-wrap: wrap;
 }
-#productionNote p {
-  margin: 0;
-}
-.detailActions,
 #bulk {
-  flex-wrap: wrap;
+  justify-content: flex-start;
 }
 .cardActions .popup {
   min-width: 215px;
 }
-@media (max-width: 1080px) {
+@media (max-width: 1280px) {
+  .filters:has(> .selectFilter) .filterOptions:has(#filtroEnlace:not([hidden])) {
+    width: 100%;
+  }
+}
+@media (max-width: 1160px) {
+  #productionNote button span {
+    display: none;
+  }
+  #productionNote button {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+  }
+  #productionNote .ico {
+    width: 18px;
+    height: 18px;
+  }
+}
+@media (max-width: 980px) {
+  #biblioteca .heading {
+    margin: 24px 0 16px;
+  }
+  #organizador {
+    gap: 7px;
+  }
+  #organizador > * {
+    padding: 9px 11px;
+    font-size: 0.88rem;
+  }
+  .folders {
+    gap: 16px;
+  }
+  .folders a {
+    font-size: 0.91rem;
+    gap: 6px;
+  }
+  .folders .ico {
+    display: none;
+  }
+  .filterOptions {
+    gap: 8px;
+  }
+  .filterOptions:has(#filtroEnlace:not([hidden])) {
+    width: 100%;
+  }
+  .filterControl summary,
+  .selectFilter select,
+  #filtroReserva {
+    font-size: 0.86rem;
+  }
+}
+@media (max-width: 800px) {
+  .folders {
+    gap: 12px;
+  }
+  .folders a span {
+    padding: 2px 5px;
+  }
+  .filterOptions .selectFilter .ico,
+  .filterOptions details:not(.filtered) summary .ico {
+    display: none;
+  }
+  .filterOptions .selectFilter select {
+    padding-left: 11px;
+  }
+  .filterOptions .selectFilter {
+    width: 165px;
+  }
+  .filterControl summary,
+  #filtroReserva {
+    gap: 6px;
+    padding: 0 9px;
+  }
+  #organizador > * {
+    gap: 6px;
+    padding: 8px 10px;
+  }
+}
+@media (max-width: 690px) {
+  #organizador {
+    margin: 0;
+    width: 100%;
+  }
+  #organizador > * {
+    flex: 1 auto;
+  }
   .shelves {
     flex-wrap: wrap;
   }
   .folders {
-    gap: 14px;
+    flex: 1;
+  }
+  .filterOptions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #filtroEnlace[hidden] + .filterControl #types,
+  #etiqueta .popup {
+    left: 0;
+    right: auto;
+  }
+  #types {
+    right: 0;
+    left: auto;
+  }
+  .filterOptions > .selectFilter {
+    width: 100%;
+  }
+  .filterOptions details.filtered summary .ico {
+    display: none;
   }
 }
-@media (max-width: 860px) {
+@media (max-width: 600px) {
+  .filters > .selectFilter {
+    width: 100%;
+  }
   .folders {
     display: grid;
-    width: 100%;
-    grid-template-columns: repeat(auto-fit, minmax(146px, 1fr));
-    gap: 5px 12px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 15px;
   }
   .folders a {
     justify-content: space-between;
-    font-size: 0.85rem;
   }
-  .folders a .ico {
+  #productionNote {
+    flex-direction: column;
+  }
+}
+@media (max-width: 485px) {
+  #organizador .ico {
     display: none;
   }
+  #organizador > * {
+    font-size: 0.86rem;
+    padding: 8px;
+  }
+}
+@media (max-width: 860px) {
   .cardActions .popup {
     min-width: 0;
   }

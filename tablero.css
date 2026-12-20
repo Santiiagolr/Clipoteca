@@ -1,12 +1,9 @@
-#organizador,.formatos,.filaLista,.boardBar {
+.formatos,.filaLista,.boardBar {
   display:flex;
   align-items:center;
   flex-wrap:wrap;
   gap:12px;
 }
-#organizador {margin:0 0 18px}
-#organizador:not(:has(button:not([hidden]))) {display:none}
-#iniciarPedido,#vinculaciones {margin-left:auto}
 .fragmento {display:block;line-height:1.5;font-size:.87rem;overflow-wrap:anywhere;color:var(--muted)}
 .fragmento b {display:block;color:var(--ink);margin:5px 0}
 mark {background:#ffe39d;color:#152435;border-radius:3px}
@@ -70,7 +67,6 @@ mark {background:#ffe39d;color:#152435;border-radius:3px}
   .camposPedido {grid-template-columns:1fr 1fr}
   .camposPedido label:last-child {grid-column:1/-1}
   .fichaPieza {grid-template-columns:1fr}
-  #iniciarPedido,#vinculaciones {margin-left:0}
 }
 @media(max-width:520px) {
   #herramientas .interior {padding:14px}

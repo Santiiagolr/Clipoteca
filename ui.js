@@ -237,7 +237,7 @@ function singleFilter(name, choices) {
   const current = () => group.querySelector('input:checked')
   function update() {
     const choice = current()
-    output.value = choice ? choice.parentElement.textContent : 'Sin filtrar'
+    output.value = choice ? choice.parentElement.textContent : output.defaultValue
     menu.classList.toggle('filtered', !!choice)
   }
   function clear() {
@@ -415,7 +415,6 @@ async function library() {
     soloReservadas = shelf === 'produccion' && $('#soloReservadas').checked,
     enlace = linkFilter.value(),
     etiqueta = tagFilter.value()
-  $('output[for="estado"]').value = $('#estado').selectedOptions[0].textContent
   const r = await api('lista', {
     buscar, estado, enlace, etiqueta, soloReservadas, carpeta: shelf, ocultos: hiddenTypes, limit,
   })
