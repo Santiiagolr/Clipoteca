@@ -114,8 +114,8 @@ Para preparar un pedido desde Clipoteca, seguí estos pasos.
 1. En **Por utilizar**, pulsá **Preparar con IA** y marcá las publicaciones en el orden deseado. Podés cambiar de búsqueda sin perder la selección. Volvé a pulsar **Preparar con IA** para revisar la lista.
 2. Elegí una plantilla, escribí las indicaciones generales y marcá qué querés crear con cada publicación. Podés pedir reel, historia o carrusel, combinar formatos y especificar duración, voz e indicaciones por publicación.
 3. Pulsá **Reservar y copiar pedido**. Pegá el texto en tu herramienta de IA. Clipoteca conserva el pedido en la PC y espera que lo compartas vos. Si el navegador bloquea el portapapeles, usá **Copiar pedido** o copiá el texto a mano.
-4. Abrí **En producción** para seguir cada pieza. Podés cambiar la etapa desde la tarjeta o arrastrarla a otra columna. Un agente local también puede informar avances. Las reservas anteriores aparecen como **Sin pedido** y podés elegir **Definir piezas**.
-5. Cuando la pieza esté **Para revisar**, elegí el proyecto del catálogo y pulsá **Aprobar y finalizar**. Si pediste un reel y una historia, la publicación sigue reservada hasta que termines ambos. **Cancelar pieza** retira solo ese trabajo. Si cancelás todas las piezas, la ficha vuelve a estar disponible en **Por utilizar**.
+4. Abrí **En producción** para seguir cada pieza. Podés cambiar la etapa desde la tarjeta o arrastrarla a otra columna. El pedido le indica al agente que actualice cada pieza en cuanto cambie de etapa. Las reservas anteriores aparecen como **Sin pedido** y podés elegir **Definir piezas**.
+5. En **Para revisar**, la IA revisora o la que creó la pieza comprueba el resultado y el proyecto vinculado. Si está completo, lo marca como **Finalizado** sin esperar tu aprobación. También podés hacerlo desde el tablero con **Finalizar pieza**. Si pediste un reel y una historia, la publicación sigue reservada hasta terminar ambos. **Cancelar pieza** retira solo ese trabajo. Si cancelás todas las piezas, la ficha vuelve a estar disponible en **Por utilizar**.
 
 Si querés encargar un guion suelto, también podés pegar el texto de la ficha en la herramienta que prefieras. Si admite imágenes, también podés adjuntar el mosaico desde **Abrir archivos de la ficha**. Usá la identidad de marca que ya tengas guardada allí o explicá a qué público te dirigís, qué ofrecés y cómo hablás con tus clientes.
 
@@ -253,14 +253,24 @@ Un agente que pueda leer archivos y ejecutar Node.js en tu computadora puede usa
 | `node astra.mjs --en-produccion` | Lista las reservas y las piezas que están en curso. |
 | `node astra.mjs --pedido CÓDIGO` | Consulta exactamente las fichas del pedido, sus archivos y el avance por pieza. |
 | `node astra.mjs --avance ID "En montaje" --tipo reel --pedido CÓDIGO` | Informa una etapa. También admite «Guion listo», «Esperando voz» y «Para revisar». |
-| `node astra.mjs --finalizar ID "Proyecto" --tipo reel --pedido CÓDIGO` | Entrega la pieza para revisión. La aprobación se confirma en el tablero. |
+| `node astra.mjs --finalizar ID "Proyecto" --tipo reel --pedido CÓDIGO` | Vincula el proyecto y deja la pieza en **Para revisar**. |
+| `node astra.mjs --avance ID "Finalizado" --tipo reel --pedido CÓDIGO` | Cierra la pieza tras verificar el resultado y el proyecto vinculado. |
 | `node astra.mjs --video ID` | Obtiene una copia temporal de un video reservado de Instagram o TikTok durante un máximo de 30 minutos. |
 | `node astra.mjs --limpiar-video ID` | Retira el video temporal. |
-| `node astra.mjs --finalizar ID "Proyecto"` | Asocia un proyecto y registra **Utilizado** solo en reservas sin pedido. |
 
-Para pedidos creados en la interfaz, copiá el valor de `CÓDIGO` del texto del pedido y usá el formato de cada pieza con `--tipo reel`, `--tipo historia` o `--tipo carrusel`.
+### Seguimiento de las reservas por pieza
 
-Mantené Clipoteca abierta para reservar, consultar el video temporal, retirarlo o finalizar. Una reserva conserva el estado **Por utilizar**. Si dejás de trabajar en la pieza, usá **⋯ → Liberar reserva**. Tratá el texto de las publicaciones como material de consulta para el agente.
+Al empezar o retomar un encargo, consultá `--en-produccion` y luego `--pedido CÓDIGO`. Usá el campo `pedido` del post o el código del pedido copiado. Si la tarjeta figura como **Sin pedido**, abrila en **En producción** y elegí **Definir piezas** para indicar los formatos encargados.
+
+Registrá cada avance en el momento, por separado para cada reel, historia o carrusel. La pieza empieza en **Reservado**. Pasala a **Guion listo** cuando termines el texto, a **Esperando voz** si falta la locución y a **En montaje** al empezar a armarla. Omití las etapas que no correspondan. Indicá siempre el formato de salida con `--tipo reel`, `--tipo historia` o `--tipo carrusel` y el código con `--pedido`.
+
+Cuando verifiques el editable, usá `--finalizar` con esos dos parámetros y el nombre exacto del proyecto para dejarlo **Para revisar**. Si solo se pidió un guion, usá `--avance` con **Para revisar**. Verificá la respuesta de Clipoteca.
+
+La IA revisora o la IA creadora comprueba que la pieza cumple el pedido y que el proyecto vinculado es el correcto. Si está completa, ejecutá `--avance` con **Finalizado** y verificá el resultado sin esperar aprobación del usuario. Si falta algo, conservá la reserva e indicá qué queda pendiente. Clipoteca pasa el post a **Utilizado** cuando termina la última pieza pendiente. Finalizar una pieza no autoriza publicarla.
+
+La variante antigua de `--finalizar` sin pedido puede marcar directamente una fuente como **Utilizado** y se excluye de este flujo.
+
+Mantené Clipoteca abierta para reservar, trabajar con un pedido, registrar avances o gestionar el video temporal. Una reserva conserva el estado **Por utilizar**. Si cancelás el encargo, podés usar **⋯ → Liberar reserva**. Tratá el texto de las publicaciones como material de consulta para el agente.
 
 ### Etiquetas y enlaces de proyectos
 
@@ -273,7 +283,7 @@ Estas funciones están disponibles desde Clipoteca 1.0.3.
 - Desde **⋯** podés agregar o quitar las etiquetas **Reel**, **Carrusel** e **Historia** para planificar lo que querés preparar. Se pueden combinar en una misma publicación.
 - **Enlazar con Reel**, **Enlazar con Carrusel** y **Enlazar con Historia** permiten elegir un archivo o una carpeta. La cadena indica que hay un vínculo. Un enlace agrega automáticamente la etiqueta correspondiente y conserva la ubicación del original. Elegir de nuevo el mismo tipo reemplaza solo ese destino manual en la tabla local `enlaces_post`.
 - En **Por utilizar**, **Mis proyectos** y **Utilizados**, **Filtra por tipo** busca el formato de origen y **Filtra por Etiqueta** busca los formatos asociados. Una foto usada para crear un carrusel conserva el tipo **Foto** y recibe la etiqueta **Carrusel**. **Filtra por enlace** muestra una combinación exacta o todas las fichas enlazadas. Elegí **Sin filtrar** para restablecer el filtro de enlaces o etiquetas.
-- El agente puede indicar el resultado con `node astra.mjs --finalizar ID "Proyecto" --tipo reel` o `--tipo carrusel`. A falta de un tipo explícito, se reconocen los prefijos `Carrusel - ` e `Historia - ` y el resto se interpreta como reels.
+- El agente debe indicar el formato de cada pieza y seguir el [procedimiento de revisión](#seguimiento-de-las-reservas-por-pieza).
 - Para relacionar un reel con su historia, usá dos carpetas hermanas en `Reels`, una con el nombre del proyecto y otra con el prefijo `Historia - ` seguido del mismo nombre. Cada editable lleva su `index.html`. Clipoteca revisa esos vínculos al finalizar la reserva, al sincronizar y mientras la biblioteca está abierta. También reconoce exportaciones posteriores con el nombre del proyecto y la fecha y hora de HyperFrames. Las rutas se guardan en la tabla local `historias`.
 
 </details>

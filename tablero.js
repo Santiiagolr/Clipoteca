@@ -113,7 +113,7 @@ async function mostrarTablero() {
   boardData = result
   const tipo = $('#verPiezas').value
   const activas = result.grupos.filter(g=>g.piezas.some(p=>p.etapa!=='Finalizado' && p.etapa!=='Cancelado'))
-  $('#balance').textContent = activas.length + ' publicaciones en curso · ' + result.grupos.reduce((n,g)=>n+g.piezas.filter(p=>p.etapa==='Finalizado').length,0)+' piezas aprobadas'
+  $('#balance').textContent = activas.length + ' publicaciones en curso · ' + result.grupos.reduce((n,g)=>n+g.piezas.filter(p=>p.etapa==='Finalizado').length,0)+' piezas finalizadas'
   if (!result.grupos.length) {
     $('#columnas').innerHTML = empty('clapperboard','Todavía no hay pedidos','Elegí publicaciones en Por utilizar y pulsá Preparar con IA.')
     return
@@ -129,7 +129,7 @@ async function mostrarTablero() {
           <button data-verpieza="${i}-${j}">${g.imagen ? `<img class="piezaImg" alt="" src="/miniatura/${esc(g.id)}">` : ''}
             <span class="tipoPieza">${esc(formato(p.tipo))}</span><strong>${esc(g.titulo)}</strong>
             <span>${g.fecha ? date(g.fecha) : 'Reserva anterior'}</span>
-            <progress value="${hechas}" max="${piezas.length}" aria-label="Piezas aprobadas"></progress>
+            <progress value="${hechas}" max="${piezas.length}" aria-label="Piezas finalizadas"></progress>
             <span>${hechas} de ${piezas.length} · ${Math.round(100*hechas/piezas.length)} %</span></button>
         </article>`)
       })
@@ -161,7 +161,7 @@ async function verPieza(clave) {
       <label>Etapa<select id="etapaPieza">${htmlOpciones(boardData.etapas.slice(0,5),p.etapa)}</select></label>
       <label>Proyecto<select id="proyectoPieza"><option value="">Sin asignar</option>${htmlOpciones(boardData.proyectos,p.proyecto)}</select></label>
       <div class="row"><button id="guardarEtapa">Guardar avance</button>
-      ${p.etapa==='Para revisar' ? '<button class="primary" id="aprobarPieza">Aprobar y finalizar</button>' : ''}</div>`}
+      ${p.etapa==='Para revisar' ? '<button class="primary" id="aprobarPieza">Finalizar pieza</button>' : ''}</div>`}
     <div class="row"><button id="releerPedido">Ver pedido</button>
       ${!final?'<button class="plain" id="cancelarPieza">Cancelar pieza</button><button class="plain" id="liberarPost">Liberar reserva</button>':''}</div>` :
     '<p>Esta reserva se hizo antes de crear un pedido. Elegí las piezas para empezar a registrar avances.</p><button id="adoptar" class="primary">Definir piezas</button>'}
@@ -243,7 +243,7 @@ function iniciarTablero() {
     const to=e.target.closest('.columna')
     if (!origen || !to) return
     const etapa=boardData.etapas[to.dataset.etapa]
-    if (etapa==='Finalizado') return notify('Abrí la pieza en Para revisar para aprobarla y elegir el proyecto.')
+    if (etapa==='Finalizado') return notify('Para finalizar desde el tablero, abrí la pieza en «Para revisar» y verificá el proyecto.')
     if (etapa!==origen.etapa) return cambiarEtapa(origen,etapa)
   }
 }

@@ -1,0 +1,9 @@
+# Producción con Clipoteca
+
+Cuando te encarguen crear contenido a partir de publicaciones reservadas, mantené actualizado el tablero **En producción**. Trabajá únicamente con las piezas solicitadas.
+
+1. Con Clipoteca abierta, consultá `node astra.mjs --en-produccion`. Usá el campo `pedido` de la publicación en `node astra.mjs --pedido CÓDIGO` para retomar desde la etapa guardada. Si figura **Sin pedido**, abrí la tarjeta y elegí **Definir piezas** con los formatos encargados. Volvé a consultar el código.
+2. Informá cada avance cuando ocurra, por separado para cada pieza. Usá `node astra.mjs --avance ID "Guion listo" --tipo reel --pedido CÓDIGO`. Reemplazá el ID, la etapa, el formato de salida (`reel`, `historia` o `carrusel`) y el código. La pieza empieza en **Reservado**. Usá **Guion listo** al terminar el texto, **Esperando voz** si falta la locución y **En montaje** al comenzar el armado. Omití las etapas que no correspondan.
+3. Para entregar el editable verificado, usá `node astra.mjs --finalizar ID "Proyecto" --tipo reel --pedido CÓDIGO` con su nombre exacto y el formato correcto. Si se pidió solo el guion, usá `--avance` con **Para revisar**. Verificá cada respuesta. Si algo falla, conservá la reserva e informá qué quedó pendiente.
+4. La IA revisora o la misma IA que creó la pieza debe comprobar que cumple el pedido y que está vinculado el proyecto correcto. Si la pieza está completa en **Para revisar**, marcala como **Finalizado** con `node astra.mjs --avance ID "Finalizado" --tipo reel --pedido CÓDIGO` usando su formato real, sin esperar aprobación del usuario. Confirmá la etapa en la respuesta. Si falta algo, conservá la reserva e indicá qué queda pendiente.
+5. Clipoteca mantiene reservado el post hasta terminar todas las piezas pendientes. Finalizar una pieza no autoriza publicarla.

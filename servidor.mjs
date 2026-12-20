@@ -212,10 +212,9 @@ async function api(name, b) {
       return {ok:true, ...pedido}
     }
     case 'avance':
-      check(lib.dir===b.dir,'Biblioteca incorrecta.')
-      return avanzar(lib,b)
     case 'pieza': {
-      const result=avanzar(lib,b,true)
+      if (name === 'avance') check(lib.dir === b.dir, 'Biblioteca incorrecta.')
+      const result = avanzar(lib, b, name === 'pieza')
       if (!result.reservada) quitarVideo(b.id)
       return result
     }

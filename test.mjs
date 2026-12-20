@@ -854,24 +854,58 @@ test('Un pedido es atómico y sólo reserva la selección exacta en el orden ele
   assert.equal(tablero(lib).grupos.length,1)
 })
 
-test('Cada pieza requiere revisión humana y el post se libera con la última aprobación', t => {
+test('El pedido y Astra indican cómo actualizar y finalizar cada pieza tras la revisión de la IA', t => {
+  const lib = bibliotecaDePrueba(t)
+  const perfil = fs.mkdtempSync(path.join(home, 'agente-'))
+  fs.writeFileSync(path.join(perfil, 'preferencias.json'), JSON.stringify({ carpeta: lib.dir }))
+  const imagenes = path.join(lib.carpetaFicha('Uno'), 'Imágenes')
+  fs.mkdirSync(imagenes, { recursive: true })
+  fs.writeFileSync(path.join(imagenes, 'Mosaico.webp'), 'prueba')
+  const { id, texto } = crearPedido(lib, { fichas:[solicitar(lib, 'Uno', ['reel','historia'])] })
+  const { seguimiento, finalizar, antesDeProducir, seleccion } = JSON.parse(execFileSync(process.execPath,
+    [path.join(import.meta.dirname, 'astra.mjs'), '--en-produccion'], {
+      env: { ...process.env, CLIPOTECA_HOME: perfil }, windowsHide: true,
+    }))
+  assert.equal(seleccion[0].pedido, id)
+  assert.match(antesDeProducir, /Sin pedido.*Definir piezas/)
+  const guia = [...seguimiento, finalizar].join('\n')
+  assert(texto.includes(guia.replaceAll('CÓDIGO', id)))
+  for (const etapa of tablero(lib).etapas) assert(guia.includes(etapa), etapa)
+  assert.match(guia, /por separado/)
+  assert.match(guia, /--avance ID "Guion listo" --tipo TIPO --pedido CÓDIGO/)
+  assert.match(finalizar, /--finalizar ID "Proyecto" --tipo TIPO --pedido CÓDIGO/)
+  assert.match(finalizar, /IA revisora.*IA creadora/)
+  assert.match(finalizar, /--avance ID "Finalizado" --tipo TIPO --pedido CÓDIGO/)
+  assert.doesNotMatch(finalizar, /Aprobar y finalizar/)
+  assert.deepEqual(leerPedido(lib,id).fichas[0].piezas.map(p=>p.etapa),['Reservado','Reservado'])
+})
+
+test('La IA finaliza cada pieza revisada y el post se libera al terminar la última', t => {
   const lib=bibliotecaDePrueba(t)
   proyectoDePrueba('Producto A')
   proyectoDePrueba('Otra historia')
   const pedido=crearPedido(lib,{fichas:[solicitar(lib,'Uno',['reel','historia','carrusel'])]}).id
   const paso=(tipo,etapa,proyecto,revision)=>avanzar(lib,{id:'Uno',tipo,pedido,etapa,proyecto,revision},revision!=null)
-  assert.throws(()=>paso('reel','Finalizado','Producto A'),/manual/)
+  assert.throws(()=>paso('reel','Finalizado','Producto A'),/revisión/)
   assert.throws(()=>paso('reel','Finalizado','Producto A',0),/revisión/)
   paso('reel','En montaje')
   assert.throws(()=>paso('reel','Guion listo'),/manual/)
+  paso('reel','Para revisar')
+  assert.throws(()=>paso('reel','Finalizado'),/proyecto/)
   paso('reel','Para revisar','Producto A')
   assert.throws(()=>paso('reel','Finalizado',null,1),/cambió/)
-  paso('reel','Finalizado',null,2)
+  assert.throws(()=>paso('reel','Finalizado','Otra historia'),/proyecto/)
+  const reel=paso('reel','Finalizado')
+  assert.equal(reel.etapa,'Finalizado')
+  assert.equal(reel.reservada,true)
+  assert.throws(()=>paso('reel','Finalizado'),/cerró/)
   assert.equal(lib.detail('Uno').reservada,true)
   paso('carrusel','Cancelado',null,0)
   assert.equal(lib.detail('Uno').reservada,true)
   paso('historia','Para revisar','Otra historia')
-  paso('historia','Finalizado',null,1)
+  const historia=paso('historia','Finalizado')
+  assert.equal(historia.etapa,'Finalizado')
+  assert.equal(historia.reservada,false)
   const f=lib.detail('Uno')
   assert.equal(f.estado,'Utilizado')
   assert.equal(f.reservada,false)
@@ -881,6 +915,17 @@ test('Cada pieza requiere revisión humana y el post se libera con la última ap
   assert.equal(lib.lista({carpeta:'utilizados',enlace:'ambos'}).total,1)
   assert.throws(()=>paso('reel','En montaje'),/cerró/)
   assert.deepEqual(lib.all('PRAGMA foreign_key_check'),[])
+})
+
+test('El tablero también permite finalizar una pieza en revisión con un proyecto elegido', t => {
+  const lib = bibliotecaDePrueba(t)
+  proyectoDePrueba('Ejemplo manual')
+  const { id: pedido } = crearPedido(lib, { fichas: [solicitar(lib,'Uno')] })
+  const pieza = { id:'Uno', tipo:'reel', pedido }
+  avanzar(lib, { ...pieza, etapa:'Para revisar' })
+  const cierre = avanzar(lib, { ...pieza, etapa:'Finalizado', proyecto:'Ejemplo manual', revision:1 }, true)
+  assert.equal(cierre.estado, 'Utilizado')
+  assert.equal(cierre.reservada, false)
 })
 
 test('Reservas anteriores, filtros acumulables y eliminación directa con limpieza de dependencias', t => {

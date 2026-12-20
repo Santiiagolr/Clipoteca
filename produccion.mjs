@@ -60,6 +60,26 @@ export function crearPedido(lib, { fichas, instrucciones, adoptar = false }) {
   return leerPedido(lib, id)
 }
 
+// Regla compartida por el pedido copiado y las consultas de Astra.
+export function guiaDeAvance(pedido = 'CÓDIGO') {
+  return {
+    seguimiento: [
+      'Retomá cada pieza desde la etapa registrada. Actualizá «En producción» en cuanto cambie su etapa real, sin esperar al final de la tanda. Informá los avances de cada formato por separado.',
+      'Reservado mientras preparás la fuente. Guion listo cuando terminás el guion. Esperando voz mientras falta la locución. En montaje al empezar a armar la pieza. Omití las etapas que no correspondan.',
+      'node astra.mjs --avance ID "Guion listo" --tipo TIPO --pedido ' + pedido,
+      'Reemplazá ID por el código del post, "Guion listo" por la etapa real y TIPO por reel, historia o carrusel. Verificá la respuesta. Si falla, avisá qué cambio quedó pendiente y conservá la reserva.',
+    ],
+    finalizar: [
+      'Cuando la pieza esté lista y verificada, entregala en «Para revisar». Reemplazá "Proyecto" por el nombre exacto del editable en el catálogo.',
+      'node astra.mjs --finalizar ID "Proyecto" --tipo TIPO --pedido ' + pedido,
+      'Si solo se pidió un guion, usá --avance con "Para revisar". Para cerrar una pieza hace falta el proyecto vinculado.',
+      'La IA revisora o la IA creadora debe comprobar que la pieza cumple el pedido y que el proyecto vinculado es el correcto. Si falta algo, mantené la reserva e informá lo pendiente. Si está lista, marcala como «Finalizado» sin esperar aprobación del usuario.',
+      'node astra.mjs --avance ID "Finalizado" --tipo TIPO --pedido ' + pedido,
+      'Verificá la respuesta de cada pieza. Clipoteca mantiene la reserva hasta que se completen todas las piezas pendientes. Finalizar una pieza no autoriza su publicación.',
+    ].join('\n'),
+  }
+}
+
 export function leerPedido(lib, id) {
   const pedido = lib.get('SELECT * FROM pedidos WHERE id=?', id)
   check(pedido, 'No se encontró el pedido.')
@@ -80,9 +100,8 @@ export function leerPedido(lib, id) {
     lineas.push('', post + ' · ' + f.titulo, estado,
       (p.segundos ? p.segundos + ' s · ' : '') + 'Voz: ' + p.voz, p.nota, f.url || '')
   }
-  lineas.push('', 'Etapas disponibles: Guion listo, Esperando voz, En montaje y Para revisar.',
-    'Informá avances con node astra.mjs --avance ID "En montaje" --tipo reel --pedido ' + id,
-    'Entregá cada pieza con node astra.mjs --finalizar ID "Proyecto" --tipo reel --pedido ' + id + '. Reemplazá reel por carrusel o historia según corresponda. Dejá la aprobación a mi cargo.')
+  const { seguimiento, finalizar } = guiaDeAvance(id)
+  lineas.push('\n' + seguimiento.join('\n'), finalizar)
   return { ...pedido, fichas, texto:lineas.filter(Boolean).join('\n') }
 }
 
@@ -124,13 +143,16 @@ export function avanzar(lib, b, manual = false) {
   check(p && !['Finalizado','Cancelado'].includes(p.etapa) &&
     (!manual || p.revision === b.revision), 'La pieza cambió o ya se cerró. Actualizá el tablero.')
   check(etapas.includes(etapa) || (manual && etapa === 'Cancelado'), 'Etapa desconocida.')
-  check(manual || (etapa !== 'Finalizado' && etapas.indexOf(etapa) >= etapas.indexOf(p.etapa)), 'Este avance requiere revisión manual.')
+  check(manual || etapas.indexOf(etapa) >= etapas.indexOf(p.etapa), 'Retroceder una etapa requiere intervención manual.')
   const ficha = lib.detail(id)
   check(ficha.reservada && !ficha.tarea, 'La reserva ya no está disponible.')
   check(!lib.get('SELECT pendiente FROM refs WHERE id=?',id).pendiente,'Usá Sincronizar carpetas antes de registrar avances.')
   const proyecto = manual && b.proyecto==='' ? null : (b.proyecto || p.proyecto || null)
   if (proyecto) check(proyectos().some(x=>x.proyecto === proyecto), 'Revisá el proyecto elegido.')
-  if (etapa === 'Finalizado') check(p.etapa === 'Para revisar' && proyecto, 'Para aprobar, elegí un proyecto y pasá la pieza a revisión.')
+  if (etapa === 'Finalizado') {
+    check(p.etapa === 'Para revisar', 'Antes de finalizar, pasá la pieza a revisión.')
+    check(proyecto && (manual || proyecto === p.proyecto), 'Vinculá el proyecto correcto antes de finalizar la pieza.')
+  }
   const partes = lib.all('SELECT * FROM piezas WHERE pedido=? AND post=? ORDER BY rowid',pedido,id)
     .map(i=>i.tipo === tipo ? { ...i, etapa, proyecto } : i).filter(i=>i.etapa !== 'Cancelado')
   const termina = partes.every(i=>i.etapa === 'Finalizado')
