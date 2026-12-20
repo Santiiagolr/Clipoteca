@@ -20,7 +20,7 @@ export function instalarProduccion(db) {
     CREATE TRIGGER IF NOT EXISTS pedido_vacio AFTER DELETE ON piezas BEGIN
       DELETE FROM pedidos WHERE id=OLD.pedido AND NOT EXISTS(SELECT 1 FROM piezas WHERE pedido=OLD.pedido);
     END;
-    CREATE TABLE IF NOT EXISTS favoritos(post TEXT PRIMARY KEY REFERENCES refs(id) ON DELETE CASCADE);
+    DROP TABLE IF EXISTS favoritos;
     CREATE TABLE IF NOT EXISTS colecciones(id TEXT PRIMARY KEY,nombre TEXT NOT NULL UNIQUE COLLATE NOCASE);
     CREATE TABLE IF NOT EXISTS coleccion_refs(
       coleccion TEXT REFERENCES colecciones(id) ON DELETE CASCADE,
@@ -39,7 +39,7 @@ export function colecciones(lib) {
 export function organizarColeccion(lib, { accion, coleccion, nombre, ids, valor }) {
   const id = accion === 'crear' ? randomUUID() : coleccion
   lib.transaction(() => {
-    if (accion !== 'favorito' && accion !== 'crear')
+    if (accion !== 'crear')
       check(lib.get('SELECT 1 FROM colecciones WHERE id=?', id), 'La colección ya no existe.')
     if (accion === 'crear' || accion === 'renombrar') {
       const n = texto(nombre, 64)
@@ -53,13 +53,11 @@ export function organizarColeccion(lib, { accion, coleccion, nombre, ids, valor 
       lib.run('DELETE FROM colecciones WHERE id=?', id)
       return
     }
-    check(['favorito', 'asignar'].includes(accion) && Array.isArray(ids) && ids.length > 0 &&
+    check(accion === 'asignar' && Array.isArray(ids) && ids.length > 0 &&
       ids.length <= 500 && typeof valor === 'boolean', 'Selección inválida.')
     for (const post of ids) {
       check(lib.get('SELECT 1 FROM refs WHERE id=? AND datos IS NOT NULL', post), 'La selección cambió.')
-      if (accion === 'favorito')
-        lib.run(valor ? 'INSERT OR IGNORE INTO favoritos VALUES(?)' : 'DELETE FROM favoritos WHERE post=?', post)
-      else lib.run(valor ? 'INSERT OR IGNORE INTO coleccion_refs VALUES(?,?)' :
+      lib.run(valor ? 'INSERT OR IGNORE INTO coleccion_refs VALUES(?,?)' :
         'DELETE FROM coleccion_refs WHERE coleccion=? AND post=?', id, post)
     }
   })

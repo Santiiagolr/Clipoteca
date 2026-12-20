@@ -256,7 +256,6 @@ async function api(name, b) {
     case 'detalle': {
       const { fuente, ...ficha } = lib.detail(b.id)
       return { ...ficha, relacionados:relacionados(lib,ficha), videoDisponible:!!medioFicha(lib,videos,b.id),
-        favorito:!!lib.get('SELECT 1 FROM favoritos WHERE post=?',b.id),
         enColecciones:lib.all('SELECT coleccion FROM coleccion_refs WHERE post=?',b.id).map(x=>x.coleccion),
         proyectos: proyectos().map((p) => p.proyecto) }
     }

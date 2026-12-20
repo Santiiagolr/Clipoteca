@@ -6,14 +6,7 @@
 }
 #organizador {margin:0 0 18px}
 #organizador select {padding:9px;max-width:235px;font-size:.92rem}
-#organizador .tick {margin-right:5px}
 #iniciarPedido,#vinculaciones {margin-left:auto}
-.favorito {
-  position:absolute;top:9px;left:9px;z-index:1;
-  border-radius:50%;padding:0;width:34px;height:34px;
-  background:#07182cef;color:#fff;border:1px solid #ffffff42;font-size:22px;
-}
-.favorito[aria-pressed=true],.favorito:not(:disabled):hover {color:#ffce79;background:#07182c}
 .fragmento {display:block;line-height:1.5;font-size:.87rem;overflow-wrap:anywhere;color:var(--muted)}
 .fragmento b {display:block;color:var(--ink);margin:5px 0}
 mark {background:#ffe39d;color:#152435;border-radius:3px}

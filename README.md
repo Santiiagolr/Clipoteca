@@ -82,7 +82,7 @@ En **Por utilizar**, marcá **Solo reservados** para ver las publicaciones que l
 
 Los resultados muestran el fragmento donde aparece la búsqueda aunque cambien las tildes o los saltos de línea. Al abrir la ficha podés **Copiar fragmento** y ver en qué placa o en qué momento del video aparece. Si el MP4 está disponible en la PC o como video temporal de la reserva, podés reproducirlo desde ese segundo.
 
-Marcá la estrella de una tarjeta para encontrarla con **Favoritos**. En **Colecciones** podés reunir varias publicaciones bajo un nombre, por ejemplo «Huerta en balcones». Una ficha puede estar en varias colecciones y conserva su estado. Podés combinar la colección y los favoritos con los demás filtros.
+En **Gestionar colecciones** podés reunir varias publicaciones bajo un nombre, por ejemplo «Huerta en balcones». Una ficha puede estar en varias colecciones y conserva su estado. Podés combinar la colección con los demás filtros.
 
 Al abrir una tarjeta, hacé clic en la imagen para ampliar el **mosaico**, una vista de las placas de un carrusel o de momentos de un video. Al lado aparecen las pestañas disponibles para esa publicación.
 

@@ -1007,7 +1007,7 @@ export class Biblioteca {
   lista({
     buscar = '',
     soloHistoria = false,
-    soloReservadas = false, favoritos = false, coleccion = '',
+    soloReservadas = false, coleccion = '',
     etiqueta = '',
     enlace = '',
     estado = '',
@@ -1053,17 +1053,15 @@ export class Biblioteca {
       params.push(estado)
     }
     if (filtrarReservas) where.push('reservada=1')
-    if (favoritos) where.push('id IN (SELECT post FROM favoritos)')
     if (coleccion) {
       where.push('id IN (SELECT post FROM coleccion_refs WHERE coleccion=?)')
       params.push(coleccion)
     }
     // Sin filtros de contenido SQLite puede traer directamente la página solicitada.
-    const filtrar = q || favoritos || coleccion || soloHistoria || etiqueta || tipo || ocultos.length || enlace
+    const filtrar = q || coleccion || soloHistoria || etiqueta || tipo || ocultos.length || enlace
     if (filtrar) total = 0
     else params.push(limit, offset)
     const consulta = this.db.prepare(`SELECT id,creada,actualizada,estado,tarea,reservada,archivada,propia,datos,
-      EXISTS(SELECT 1 FROM favoritos WHERE post=r.id) favorito,
       (SELECT json_group_array(tipo) FROM enlaces_post WHERE post=r.id) manuales,
       EXISTS(SELECT 1 FROM historias WHERE proyecto=json_extract(r.datos,'$.proyecto')) vinculada
       FROM refs r WHERE ${where.join(' AND ')} ORDER BY rowid DESC ${filtrar ? '' : 'LIMIT ? OFFSET ?'}`)
@@ -1084,7 +1082,7 @@ export class Biblioteca {
         if (total <= offset || result.length >= limit) continue
       }
       result.push({
-        ...short(d), favorito:!!r.favorito, coincidencia,
+        ...short(d), coincidencia,
         reelEnlazado,
         carruselEnlazado,
         historiaEnlazada,

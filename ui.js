@@ -201,7 +201,7 @@ function card(r, selection = false) {
   const mode = pick
     ? `data-pick="${r.id}" aria-pressed="${chosen}" ${editable(r) ? '' : 'disabled'}`
     : `data-id="${r.id}"`
-  return `<article class="entry">${!pick && selection ? estrella(r) : ''}
+  return `<article class="entry">
   <button class="card" ${mode} title="${esc(r.titulo)}">
    <span class="media">${r.imagen ? `<img loading="lazy" decoding="async" alt="" src="/miniatura/${r.id}">` : ico('book-open')}
    ${pick ? `<span class="pickmark">${ico('check')}</span>` : ''}</span>
@@ -326,7 +326,6 @@ function clearFilters() {
   $('#buscar').value = ''
   $('#estado').value = ''
   $('#soloReservadas').checked = false
-  $('#favoritos').checked = false
   $('#coleccion').value = ''
   linkFilter.clear()
   tagFilter.clear()
@@ -418,9 +417,9 @@ async function library() {
     enlace = linkFilter.value(),
     etiqueta = tagFilter.value()
   $('output[for="estado"]').value = $('#estado').selectedOptions[0].textContent
-  const favoritos = $('#favoritos').checked, coleccion = $('#coleccion').value
+  const coleccion = $('#coleccion').value
   const r = await api('lista', {
-    favoritos, coleccion,
+    coleccion,
     buscar, estado, enlace, etiqueta, soloReservadas, carpeta: shelf, ocultos: hiddenTypes, limit,
   })
   if (seq !== version) return
@@ -431,7 +430,7 @@ async function library() {
     else a.removeAttribute('aria-current')
   }
   refrescarColecciones(r.colecciones,coleccion)
-  $('#filtered').hidden = !favoritos && !coleccion && !buscar.trim() && !estado && !enlace && !etiqueta && !soloReservadas && !hiddenTypes.length
+  $('#filtered').hidden = !coleccion && !buscar.trim() && !estado && !enlace && !etiqueta && !soloReservadas && !hiddenTypes.length
   $('#total').textContent = r.total === 1 ? '1 resultado' : r.total + ' resultados'
   visible = r.items
   for (const row of visible) {

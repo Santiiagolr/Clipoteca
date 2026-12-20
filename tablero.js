@@ -12,10 +12,6 @@ function abrirPanel(titulo, html) {
   d.scrollTop = 0
   return d
 }
-function estrella(r) {
-  const label = (r.favorito ? 'Quitar de favoritos' : 'Agregar a favoritos') + ' · ' + r.titulo
-  return `<button class="favorito" data-star="${esc(r.id)}" aria-pressed="${!!r.favorito}" aria-label="${esc(label)}" title="${esc(label)}">${r.favorito ? '★' : '☆'}</button>`
-}
 function accionesExtra(r) {
   const listo = r.estado === 'Por utilizar' && !r.reservada && !r.tarea && !esProyecto(r)
   return (listo ? `<button data-pedir="${esc(r.id)}">${ico('sparkles')}Preparar con IA</button>` : '') +
@@ -258,7 +254,7 @@ async function revisarArchivos() {
 function iniciarTablero() {
   const panel=$('#herramientas')
   panel.addEventListener('close',()=>{if (!panel.open) panel.querySelectorAll('video').forEach(v=>v.remove())})
-  $('#favoritos').onchange=$('#coleccion').onchange=filterChange
+  $('#coleccion').onchange=filterChange
   $('#colecciones').onclick=()=>editarListas()
   $('#vinculaciones').onclick=revisarArchivos
   $('#verPiezas').onchange=mostrarTablero
@@ -269,11 +265,7 @@ function iniciarTablero() {
   document.addEventListener('click',async ev=>{
     const b=ev.target.closest('button')
     if (!b) return
-    const {star,pedir,listas:lista,verpieza}=b.dataset
-    if (star) {
-      await api('colecciones',{accion:'favorito',ids:[star],valor:b.getAttribute('aria-pressed')!=='true'})
-      await library()
-    }
+    const {pedir,listas:lista,verpieza}=b.dataset
     if (pedir || lista) {
       const id=pedir || lista
       const rows = id==='lote' && b.closest('#bulk') ? selectedRows() : [actual?.id===id ? actual : (visible.find(x=>x.id===id) || await api('detalle',{id}))]
