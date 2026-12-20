@@ -11,6 +11,11 @@
 !/icon-windows.mjs
 !/index.html
 !/ui.js
+!/tablero.js
+!/tablero.css
+!/produccion.mjs
+!/medios.mjs
+!/busqueda.mjs
 !/estilo.css
 !/astra.mjs
 !/biblioteca.mjs

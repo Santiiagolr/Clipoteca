@@ -8,6 +8,9 @@ import { Biblioteca, defaults, accionesEtiqueta } from './biblioteca.mjs'
 import { accesoProyecto, proyectos, fuentes } from './catalogo.mjs'
 import { sesion, acceso } from './instagram.mjs'
 import { descargarRed, esRed } from './redes.mjs'
+import { crearPedido, leerPedido, tablero, avanzar, organizarColeccion } from './produccion.mjs'
+import { revisarMedios, elegirMedio } from './catalogo.mjs'
+import { servirVideo, relacionados, medioFicha } from './medios.mjs'
 import { randomUUID } from 'node:crypto'
 
 const port = Number(process.env.CLIPOTECA_PORT || 47941)
@@ -36,6 +39,8 @@ const MIME = {
 }
 const files = new Map([
   ['/', path.join(app, 'index.html')],
+  ['/tablero.js',path.join(app,'tablero.js')],
+  ['/tablero.css',path.join(app,'tablero.css')],
   ['/ui.js', path.join(app, 'ui.js')],
   ['/estilo.css', path.join(app, 'estilo.css')],
   ['/icon.svg', path.join(app, 'icon.svg')],
@@ -188,6 +193,43 @@ async function api(name, b) {
     case 'retirar':
       lib.retirar(b.id)
       break
+    case 'colecciones':
+      return organizarColeccion(lib,b)
+    case 'crear-pedido':
+      return crearPedido(lib,b)
+    case 'tablero':
+      return tablero(lib)
+    case 'texto-pedido':
+      return {texto:leerPedido(lib,b.pedido).texto}
+    case 'pedido': {
+      check(lib.dir===b.dir,'Biblioteca incorrecta.')
+      const pedido = leerPedido(lib,b.pedido)
+      pedido.fichas = pedido.fichas.map(f=>{
+        const info=lib.detail(f.post)
+        const carpeta=lib.carpetaFicha(f.post)
+        return { ...f, carpeta, archivo:path.join(carpeta,'Ficha.json'), url:info.url,
+          imagen:info.mosaico && path.join(carpeta,imagen), subtitulos:info.srt && path.join(carpeta,subtitulo),
+          reservada:info.reservada, coincidencias:info.similares, tipo:info.tipo }
+      })
+      return {ok:true, ...pedido}
+    }
+    case 'avance':
+      check(lib.dir===b.dir,'Biblioteca incorrecta.')
+      return avanzar(lib,b)
+    case 'pieza': {
+      const result=avanzar(lib,b,true)
+      if (!result.reservada) quitarVideo(b.id)
+      return result
+    }
+    case 'vinculaciones':
+      return revisarMedios().map(p=>({...p,opciones:p.opciones.map(({archivo,...op})=>op)}))
+    case 'elegir-medio': {
+      check(!lib.running,'Esperá a que termine la cola.')
+      const p=elegirMedio(b.id,b.clave)
+      const total=lib.importar([p])
+      lib.actualizarHistorias()
+      return { total }
+    }
     case 'lista':
       return lib.lista(b)
     case 'enlazar': {
@@ -206,14 +248,17 @@ async function api(name, b) {
       }
     }
     case 'organizar': {
-      const result = lib.organizar(b.accion, b.fichas, b.confirmar, b)
+      const result = lib.organizar(b.accion, b.fichas, b.confirmar, { estado:b.estado, proyecto:b.proyecto, tipoResultado:b.tipoResultado })
       if (b.accion !== 'producir' && !accionesEtiqueta.has(b.accion))
         for (const { id } of b.fichas) quitarVideo(id)
       return result
     }
     case 'detalle': {
       const { fuente, ...ficha } = lib.detail(b.id)
-      return { ...ficha, proyectos: proyectos().map((p) => p.proyecto) }
+      return { ...ficha, relacionados:relacionados(lib,ficha), videoDisponible:!!medioFicha(lib,videos,b.id),
+        favorito:!!lib.get('SELECT 1 FROM favoritos WHERE post=?',b.id),
+        enColecciones:lib.all('SELECT coleccion FROM coleccion_refs WHERE post=?',b.id).map(x=>x.coleccion),
+        proyectos: proyectos().map((p) => p.proyecto) }
     }
     case 'estado':
       lib.estado(b.id, b.estado, b.proyecto, b.versionFicha)
@@ -267,7 +312,7 @@ async function api(name, b) {
             quitarVideo(b.id)
           } catch {}
         }, 30 * 60000)
-        videos.set(b.id, { tmp, timer, biblioteca: lib })
+        videos.set(b.id, { tmp, timer, video, biblioteca: lib })
         return { ok: true, id: b.id, video, temporalMinutos: 30 }
       } catch (err) {
         lib.borrar(tmp)
@@ -285,6 +330,10 @@ async function api(name, b) {
       const p = proyectos().find((x) => x.proyecto === b.proyecto)
       check(p?.ficha, 'Verificá el editable de HyperFrames y su ficha en Reels y versiones.')
       const { directorio } = accesoProyecto(p.proyecto)
+      if (b.pedido) {
+        const result=avanzar(lib,{id:b.id,pedido:b.pedido,tipo:b.tipoResultado,proyecto:p.proyecto,etapa:'Para revisar'})
+        return {...result,directorio}
+      }
       lib.estado(b.id, 'Utilizado', p.proyecto, actual.versionFicha, b.tipoResultado)
       quitarVideo(b.id)
       const finalizada = lib.detail(b.id)
@@ -423,6 +472,7 @@ const server = http.createServer(async (req, res) => {
     const route = new URL(req.url, url).pathname
     if (req.method === 'GET') {
       if (route === '/salud') return send(200, { app: 'clipoteca', version: 1 })
+      if (servirVideo(req,res,route,lib,videos)) return
       let file = files.get(route)
       const media = route.match(/^\/(imagen|miniatura|srt)\/([\w-]+)$/)
       if (media) {

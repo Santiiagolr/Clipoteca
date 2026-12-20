@@ -29,12 +29,12 @@ const bytes = (n) =>
   new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 }).format(
     n >= 1e9 ? n / 1e9 : n >= 1e6 ? n / 1e6 : n / 1000,
   ) + (n >= 1e9 ? ' GB' : n >= 1e6 ? ' MB' : ' KB')
-const date = (s) =>
-  s
-    ? new Intl.DateTimeFormat('es-AR', { dateStyle: 'medium' }).format(
-        new Date(s.length === 10 ? s + 'T12:00' : s),
-      )
-    : ''
+function date(s) {
+  if (!s) return ''
+  const iso = String(s).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3')
+  const fecha = new Date(iso.length === 10 ? iso + 'T12:00' : iso)
+  return Number.isNaN(+fecha) ? '' : new Intl.DateTimeFormat('es-AR', { dateStyle: 'medium' }).format(fecha)
+}
 const explicacion = {
   Proyecto: 'Contenido propio que puede usarse como destino de un enlace.',
   Reel: 'Se creó un reel a partir de este post.',
@@ -63,7 +63,7 @@ let timer,
   closed = false
 function notify(msg) {
   const toast = $('#toast')
-  const parent = document.querySelector('dialog[open]') || document.body
+  const parent = $('dialog#herramientas[open]') || document.querySelector('dialog[open]') || document.body
   parent.append(toast)
   toast.textContent = msg
   toast.hidden = false
@@ -110,7 +110,7 @@ let shelf = defaultShelf,
   recent = [],
   pendingDelete = [],
   busy = false
-const selected = new Set()
+const selected = new Map()
 const destinos = {
   enlazarHistoria: { tipo: 'historia', campo: 'historiaEnlazada', mensaje: 'Historia enlazada' },
   enlazarReel: { tipo: 'reel', campo: 'reelEnlazado', mensaje: 'Reel enlazado' },
@@ -201,18 +201,18 @@ function card(r, selection = false) {
   const mode = pick
     ? `data-pick="${r.id}" aria-pressed="${chosen}" ${editable(r) ? '' : 'disabled'}`
     : `data-id="${r.id}"`
-  return `<article class="entry">
+  return `<article class="entry">${!pick && selection ? estrella(r) : ''}
   <button class="card" ${mode} title="${esc(r.titulo)}">
    <span class="media">${r.imagen ? `<img loading="lazy" decoding="async" alt="" src="/miniatura/${r.id}">` : ico('book-open')}
    ${pick ? `<span class="pickmark">${ico('check')}</span>` : ''}</span>
-   <span class="cardbody"><strong>${esc(r.titulo)}</strong>${resumen(r)}
+   <span class="cardbody"><strong>${esc(r.titulo)}</strong>${resumen(r)}${selection ? extracto(r.coincidencia) : ''}
    <span class="row">${etiquetas(r, true)}<time title="${r.fecha ? 'Publicación' : 'Ingreso a la biblioteca'}">${date(r.fecha || r.descarga)}</time></span></span>
   </button>
   ${
     pick || !editable(r)
       ? ''
       : `<details class="dropdown cardActions"><summary title="Opciones" aria-label="Opciones de ${esc(r.titulo)}">${ico('ellipsis')}</summary>
-    <div class="popup">${actions([r], 'card:' + r.id)}</div></details>`
+    <div class="popup">${accionesExtra(r)}${actions([r], 'card:' + r.id)}</div></details>`
   }
   </article>`
 }
@@ -303,7 +303,6 @@ function typeControls() {
 }
 function filterChange() {
   limit = 36
-  selected.clear()
   library()
 }
 function applyTypes(hidden) {
@@ -327,6 +326,8 @@ function clearFilters() {
   $('#buscar').value = ''
   $('#estado').value = ''
   $('#soloReservadas').checked = false
+  $('#favoritos').checked = false
+  $('#coleccion').value = ''
   linkFilter.clear()
   tagFilter.clear()
 }
@@ -336,21 +337,26 @@ $('#reset').onclick = () => {
 }
 for (const e of ['#buscar', '#estado', '#soloReservadas']) $(e).oninput = filterChange
 function selectedRows() {
-  return visible.filter((r) => selected.has(r.id))
+  return [...selected.values()]
 }
 function updateSelection() {
   $('#selection').hidden = !selecting
   $('#select').setAttribute('aria-pressed', String(selecting))
   $('#select').innerHTML = selecting ? ico('x') + 'Cancelar' : ico('square-check') + 'Seleccionar'
   $('#select').disabled = !selecting && !visible.some(editable)
+  $('#iniciarPedido').hidden = shelf !== 'produccion' || selecting
+  $('#vinculaciones').hidden = shelf !== 'proyectos'
   if (!selecting) return
   const rows = selectedRows()
   $('#picked').textContent = rows.length === 1 ? '1 elemento' : rows.length + ' elementos'
   const available = visible.filter(editable).length
-  $('#pickAll').checked = rows.length > 0 && available === rows.length
-  $('#pickAll').indeterminate = rows.length > 0 && rows.length < available
+  const marcadas = visible.filter(x => selected.has(x.id)).length
+  const ocultas = rows.length - marcadas
+  if (ocultas) $('#picked').textContent += ' · ' + ocultas + ' fuera del filtro'
+  $('#pickAll').checked = available > 0 && available === marcadas
+  $('#pickAll').indeterminate = marcadas > 0 && marcadas < available
   $('#pickAll').disabled = !available
-  $('#bulk').innerHTML = actions(rows, 'bulk')
+  $('#bulk').innerHTML = accionesSeleccion(rows) + (ocultas ? '' : actions(rows, 'bulk'))
   for (const btn of document.querySelectorAll('#grid [data-pick]'))
     btn.setAttribute('aria-pressed', String(selected.has(btn.dataset.pick)))
 }
@@ -398,12 +404,10 @@ function selectMode(on) {
 }
 $('#select').onclick = () => selectMode(!selecting)
 $('#pickAll').onchange = (e) => {
-  selected.clear()
-  if (e.target.checked)
-    visible
-      .filter(editable)
-      .slice(0, 500)
-      .forEach((r) => selected.add(r.id))
+  for (const r of visible.filter(editable)) {
+    if (!e.target.checked) selected.delete(r.id)
+    else if (selected.size < 500) selected.set(r.id,r)
+  }
   updateSelection()
 }
 async function library() {
@@ -414,7 +418,9 @@ async function library() {
     enlace = linkFilter.value(),
     etiqueta = tagFilter.value()
   $('output[for="estado"]').value = $('#estado').selectedOptions[0].textContent
+  const favoritos = $('#favoritos').checked, coleccion = $('#coleccion').value
   const r = await api('lista', {
+    favoritos, coleccion,
     buscar, estado, enlace, etiqueta, soloReservadas, carpeta: shelf, ocultos: hiddenTypes, limit,
   })
   if (seq !== version) return
@@ -424,12 +430,15 @@ async function library() {
     if (key === shelf) a.setAttribute('aria-current', 'page')
     else a.removeAttribute('aria-current')
   }
-  $('#filtered').hidden = !buscar.trim() && !estado && !enlace && !etiqueta && !soloReservadas && !hiddenTypes.length
+  refrescarColecciones(r.colecciones,coleccion)
+  $('#filtered').hidden = !favoritos && !coleccion && !buscar.trim() && !estado && !enlace && !etiqueta && !soloReservadas && !hiddenTypes.length
   $('#total').textContent = r.total === 1 ? '1 resultado' : r.total + ' resultados'
-  const previous = new Map(visible.map((r) => [r.id, r.versionFicha]))
   visible = r.items
-  for (const id of selected)
-    if (!visible.some((r) => r.id === id && r.versionFicha === previous.get(id))) selected.delete(id)
+  for (const row of visible) {
+    if (!selected.has(row.id)) continue
+    if (selected.get(row.id).versionFicha === row.versionFicha) selected.set(row.id,row)
+    else selected.delete(row.id)
+  }
   drawGrid()
   $('#more').hidden = r.items.length >= r.total
 }
@@ -783,6 +792,7 @@ async function poll(force = false) {
   }
   last = s
   if (change && view === 'biblioteca') await library()
+  if (change && view === 'tablero') await mostrarTablero()
   if (change && view === 'duplicados') await pairs()
 }
 const big = (r) =>
@@ -792,12 +802,15 @@ const big = (r) =>
 const tabs = $('#detail')
 function tab(name) {
   activeTab = name
-  $('#tabs').innerHTML = Object.keys(texts)
-    .map((k) => `<button class="${name === k ? 'active' : ''}" data-tab="${k}">${k}</button>`)
-    .join('')
-  $('#content').textContent = texts[name] || 'Sin texto disponible.'
+  const barra = $('#tabs')
+  if (!barra.children.length) barra.innerHTML = Object.keys(texts)
+    .map(k => '<button data-tab="' + k + '">' + k + '</button>').join('')
+  for (const btn of barra.children) {
+    btn.classList.toggle('active',btn.dataset.tab === name)
+    btn.setAttribute('aria-pressed',String(btn.dataset.tab === name))
+  }
+  mostrarTexto(name)
   $('#copy').disabled = !texts[name]
-  $('#content').scrollTop = 0
 }
 function projectLinks(r) {
   return r.proyecto
@@ -810,6 +823,7 @@ function options(arr, value) {
 async function detail(id) {
   const r = await api('detalle', { id })
   actual = r
+  r.coincidencia = view === 'biblioteca' ? visible.find(x=>x.id===id)?.coincidencia : null
   texts = {}
   if (r.descripcion) texts['Descripción'] = r.descripcion
   if (r.transcripcion) texts['Transcripción'] = r.transcripcion
@@ -828,8 +842,8 @@ async function detail(id) {
  <div class="meta">${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${r.origen === 'TikTok' ? 'TikTok' : 'Instagram'} ${ico('arrow-up-right')}</a>` : ''}
  ${r.srt ? `<a href="/srt/${r.id}" download="${r.archivo}.srt">Descargar SRT ${ico('download')}</a>` : ''}</div>
  <button data-material="${r.id}">${ico('folder-open')}Abrir archivos de la ficha</button>
- ${projectLinks(r)}</div>
- <div><div id="tabs" class="tabs"></div><div id="content" class="prose"></div><button id="copy">${ico('copy')}Copiar texto</button>
+ ${projectLinks(r)}${otrasFichas(r)}</div>
+ <div><div id="hallazgo"></div><div id="tabs" class="tabs"></div><div id="content" class="prose"></div><button id="copy">${ico('copy')}Copiar texto</button>
  ${r.nota ? `<p>${esc(r.nota)}</p>` : ''}
  ${
    r.origen !== 'Catálogo' && !r.tarea
@@ -842,8 +856,8 @@ async function detail(id) {
  }
  <div class="similar"><strong>Referencias similares (${r.similares.length})</strong>${r.similares.map((x) => button(x.id, x.titulo + ' · ' + x.nivel + ' · ' + (x.decision || x.estado))).join('')}
  ${r.similares.some((x) => !x.decision && !(x.a === r.id ? r.archivada : x.archivada)) ? '<p><a id="goPairs" href="#duplicados">Revisar coincidencias</a></p>' : ''}</div>
- ${editable(r) ? `<div class="detailActions">${actions([r], 'detail')}</div>` : ''}</div></div>`
-  tab(Object.keys(texts)[0])
+ ${editable(r) ? `<div class="detailActions">${accionesExtra(r)}${actions([r], 'detail')}</div>` : ''}</div></div>`
+  tab(r.coincidencia?.tab && texts[r.coincidencia.tab] ? r.coincidencia.tab : Object.keys(texts)[0])
   $('#copy').onclick = async () => {
     await navigator.clipboard.writeText(texts[activeTab])
     notify('Texto copiado')
@@ -984,7 +998,7 @@ document.addEventListener('click', async (ev) => {
   }
   if (d.pick) {
     if (selected.has(d.pick)) selected.delete(d.pick)
-    else if (selected.size < 500) selected.add(d.pick)
+    else if (selected.size < 500) selected.set(d.pick,visible.find(x=>x.id===d.pick))
     else notify('Podés seleccionar hasta 500 elementos a la vez.')
     updateSelection()
     return
@@ -1054,7 +1068,7 @@ for (const dlg of document.querySelectorAll('dialog')) {
 }
 async function route() {
   const [name, folder] = location.hash.slice(1).split('/')
-  view = ['biblioteca', 'descargar', 'duplicados', 'configuracion'].includes(name) ? name : 'biblioteca'
+  view = ['biblioteca', 'descargar', 'duplicados', 'configuracion', 'tablero'].includes(name) ? name : 'biblioteca'
   ++version
   closeMenus()
   selecting = false
@@ -1081,6 +1095,7 @@ async function route() {
   if (view === 'configuracion') await config()
   await poll(true)
 }
+iniciarTablero()
 window.onhashchange = route
 route()
 setInterval(() => {

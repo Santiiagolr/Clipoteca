@@ -6,6 +6,8 @@
     <title>Clipoteca</title>
     <link rel="stylesheet" href="/estilo.css" />
     <link rel="icon" href="/icon.svg" />
+    <link rel="stylesheet" href="/tablero.css" />
+    <script src="/tablero.js" defer></script>
     <script src="/ui.js" defer blocking="render"></script>
   </head>
   <body>
@@ -17,6 +19,7 @@
             ><img class="ico" src="/icons/arrow-down-to-line.svg" alt="" />Descargar <b id="nq"></b
           ></a>
           <a href="#biblioteca"><img class="ico" src="/icons/library.svg" alt="" />Biblioteca</a>
+          <a href="#tablero"><img class="ico" src="/icons/panels-top-left.svg" alt="" />En producción</a>
           <a href="#duplicados"
             ><img class="ico" src="/icons/columns-2.svg" alt="" />Duplicados <b id="np"></b
           ></a>
@@ -122,6 +125,13 @@
             <output for="estado">Todos los estados</output>
           </div>
         </div>
+        <div id="organizador">
+          <label class="tick"><input type="checkbox" id="favoritos" />Favoritos</label>
+          <select id="coleccion" aria-label="Filtrar por colección"><option value="">Todas las colecciones</option></select>
+          <button id="colecciones" class="plain"><img class="ico" src="/icons/folder-plus.svg" alt="">Gestionar colecciones</button>
+          <button id="vinculaciones" hidden><img class="ico" src="/icons/link-2.svg" alt="">Revisar vinculaciones</button>
+          <button id="iniciarPedido" class="primary" hidden><img class="ico" src="/icons/sparkles.svg" alt="">Preparar con IA</button>
+        </div>
         <div class="row" id="filtered" hidden>
           <span id="total" role="status"></span><button class="plain" id="reset">Limpiar filtros</button>
         </div>
@@ -139,6 +149,13 @@
         </div>
         <div id="grid" class="grid"></div>
         <div class="pager"><button id="more" hidden>Mostrar más</button></div>
+      </section>
+      <section id="tablero" hidden>
+        <div class="heading"><h1>En producción</h1><a class="btn primary" href="#biblioteca/produccion">Elegir publicaciones</a></div>
+        <div class="row boardBar"><p id="balance" role="status"></p>
+          <label>Mostrar <select id="verPiezas"><option value="">Todas las piezas</option><option value="reel">Reels</option><option value="historia">Historias</option><option value="carrusel">Carruseles</option></select></label>
+        </div>
+        <div id="columnas"></div>
       </section>
       <section id="descargar" hidden>
         <div class="heading"><h1>Descargar</h1></div>
@@ -294,6 +311,7 @@
         </div>
       </form>
     </dialog>
+    <dialog id="herramientas" aria-labelledby="tituloHerramientas"></dialog>
     <dialog id="deletion" aria-labelledby="deleteTitle" aria-describedby="deleteInfo">
       <h2 id="deleteTitle"></h2>
       <ul id="deleteList"></ul>

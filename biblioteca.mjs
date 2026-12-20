@@ -6,6 +6,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { sha, atomic, check, mkdir, json, now, originales, enlaces } from './util.mjs'
 import { comparar } from './similitud.mjs'
 import { historicos, proyectos, historiasLocales } from './catalogo.mjs'
+import { instalarProduccion, abandonar, colecciones } from './produccion.mjs'
+import { buscar as buscarTexto, normalizar } from './busqueda.mjs'
 import { Lote } from './lote.mjs'
 
 // La posición cambia solo al encolar. El progreso, las ediciones y la recuperación la conservan.
@@ -52,7 +54,6 @@ const vector = (r) => ({
   ocr: r.placas.map((p) => p.ocr).join('\n'),
   huellas: r.huellas,
 })
-const norm = (s) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
 const parse = (s) => (s ? JSON.parse(s) : null)
 const asJson = JSON.stringify
 // La reserva de Astra sólo distingue quién está trabajando en una ficha.
@@ -79,7 +80,7 @@ function enlacesFicha(row, datos, manuales, conHistoria) {
     post && row.estado === 'Utilizado' && datos.proyecto
       ? datos.tipoResultado ?? tipoPorNombre(datos.proyecto)
       : null
-  const enlazado = (tipo) => post && (resultado === tipo || manuales.includes(tipo))
+  const enlazado = (tipo) => post && (resultado === tipo || !!datos.resultados?.[tipo] || manuales.includes(tipo))
   return {
     reelEnlazado: enlazado('reel'),
     carruselEnlazado: enlazado('carrusel'),
@@ -139,6 +140,7 @@ export class Biblioteca {
       if (migrarEnlaces)
         this.db.exec(`INSERT INTO enlaces_post(post,tipo,ruta) SELECT post,tipo,ruta FROM enlaces_post_anterior;
           DROP TABLE enlaces_post_anterior;`)
+      instalarProduccion(this.db)
       const columns = this.all('PRAGMA table_info(refs)').map((c) => c.name)
       if (!columns.includes('turno')) {
         this.db.exec(`ALTER TABLE refs ADD COLUMN turno INTEGER;
@@ -497,6 +499,11 @@ export class Biblioteca {
       progress(97, esProyecto(row) ? 'Guardando proyecto' : 'Comparando con la biblioteca')
       const estado = datos.proyecto ? 'Utilizado' : row.estado
       const previa = parse(row.datos)
+      if (estado==='Utilizado' && previa?.proyecto && !datos.proyecto) {
+        datos.proyecto=previa.proyecto
+        datos.tipoResultado=previa.tipoResultado
+        datos.resultados=previa.resultados
+      }
       for (const etiqueta of ['historia', 'reel', 'carrusel']) {
         if (previa?.[etiqueta]) datos[etiqueta] = true
       }
@@ -705,7 +712,7 @@ export class Biblioteca {
     check(ids.size === fichas.length, 'La selección contiene fichas repetidas.')
     if (accion === 'estado') {
       check(estados.includes(cambio.estado), 'Estado inválido.')
-      if (cambio.tipoResultado !== undefined)
+      if (cambio.tipoResultado !== undefined && !cambio.terminar)
         check(
           cambio.estado === 'Utilizado' && ['reel', 'carrusel'].includes(cambio.tipoResultado),
           'Indicá reel o carrusel como tipo de resultado.',
@@ -747,6 +754,9 @@ export class Biblioteca {
           }
           continue
         }
+        const activa = () => this.get('SELECT 1 FROM piezas WHERE post=? AND activa=1', id)
+        if (row.reservada && !eliminar && accion !== 'liberar' && !cambio.terminar)
+          check(!activa(), 'Esta ficha tiene un pedido activo. Revisá las piezas en En producción.')
         if (accion === 'producir' || accion === 'liberar') {
           check(
             !row.archivada &&
@@ -754,7 +764,7 @@ export class Biblioteca {
               !row.tarea &&
               row.estado === 'Por utilizar' &&
               !datos.proyecto &&
-              !!row.reservada === (accion === 'liberar'),
+              !!row.reservada === (accion === 'liberar' || cambio.adoptar === true),
             'La selección cambió o incluye fichas que no están para utilizar.',
           )
           if (accion === 'producir')
@@ -765,6 +775,7 @@ export class Biblioteca {
               ),
               'Revisá primero los duplicados de ' + datos.titulo,
             )
+          if (accion === 'liberar' && !cambio.terminar) abandonar(this,id)
           this.run('UPDATE refs SET reservada=? WHERE id=?', Number(accion === 'producir'), id)
           afectados.add(id)
           continue
@@ -799,6 +810,8 @@ export class Biblioteca {
               datos.carpeta && fs.existsSync(ruta(this.dir, datos.carpeta, 'Ficha.json')),
               'Usá Sincronizar carpetas antes de cambiar el estado.',
             )
+            if (cambio.resultados) datos.resultados = cambio.resultados
+            else if (cambio.estado !== 'Utilizado' || datos.proyecto !== cambio.proyecto) delete datos.resultados
             if (cambio.estado === 'Utilizado') {
               const previo = datos.proyecto === cambio.proyecto ? datos.tipoResultado : undefined
               datos.tipoResultado = cambio.tipoResultado ?? previo ?? tipoPorNombre(cambio.proyecto)
@@ -845,6 +858,8 @@ export class Biblioteca {
           afectados.add(id)
         }
       }
+      cambio.guardarPedido?.()
+      cambio.terminar?.()
       if (accion === 'estado' && cambio.estado === 'Utilizado')
         this.vincularHistoria(cambio.proyecto, afectados)
       for (const key of afectados) this.run('UPDATE refs SET pendiente=1 WHERE id=?', key)
@@ -992,7 +1007,7 @@ export class Biblioteca {
   lista({
     buscar = '',
     soloHistoria = false,
-    soloReservadas = false,
+    soloReservadas = false, favoritos = false, coleccion = '',
     etiqueta = '',
     enlace = '',
     estado = '',
@@ -1002,7 +1017,7 @@ export class Biblioteca {
     offset = 0,
     limit = 36,
   } = {}) {
-    const q = norm(buscar.trim())
+    const q = normalizar(buscar)
     const result = []
     const carpetas = contadores()
     if (carpeta === 'archivados') carpeta = 'utilizados'
@@ -1038,11 +1053,17 @@ export class Biblioteca {
       params.push(estado)
     }
     if (filtrarReservas) where.push('reservada=1')
+    if (favoritos) where.push('id IN (SELECT post FROM favoritos)')
+    if (coleccion) {
+      where.push('id IN (SELECT post FROM coleccion_refs WHERE coleccion=?)')
+      params.push(coleccion)
+    }
     // Sin filtros de contenido SQLite puede traer directamente la página solicitada.
-    const filtrar = q || soloHistoria || etiqueta || tipo || ocultos.length || enlace
+    const filtrar = q || favoritos || coleccion || soloHistoria || etiqueta || tipo || ocultos.length || enlace
     if (filtrar) total = 0
     else params.push(limit, offset)
     const consulta = this.db.prepare(`SELECT id,creada,actualizada,estado,tarea,reservada,archivada,propia,datos,
+      EXISTS(SELECT 1 FROM favoritos WHERE post=r.id) favorito,
       (SELECT json_group_array(tipo) FROM enlaces_post WHERE post=r.id) manuales,
       EXISTS(SELECT 1 FROM historias WHERE proyecto=json_extract(r.datos,'$.proyecto')) vinculada
       FROM refs r WHERE ${where.join(' AND ')} ORDER BY rowid DESC ${filtrar ? '' : 'LIMIT ? OFFSET ?'}`)
@@ -1056,28 +1077,14 @@ export class Biblioteca {
       if (etiqueta === 'Reel' && !d.reel && !reelEnlazado) continue
       if (etiqueta === 'Carrusel' && !d.carrusel && !carruselEnlazado) continue
       if (enlace && !filtrosEnlace[enlace](reelEnlazado, carruselEnlazado, historiaEnlazada)) continue
-      if (
-        q &&
-        !norm(
-          [
-            d.id,
-            d.autor,
-            d.proyecto,
-            d.titulo,
-            d.descripcion,
-            d.guion,
-            d.transcripcion,
-            ...d.placas.map((x) => x.ocr),
-          ].join(' '),
-        ).includes(q)
-      )
-        continue
+      const coincidencia = buscarTexto(d,q)
+      if (q && !coincidencia) continue
       if (filtrar) {
         total++
         if (total <= offset || result.length >= limit) continue
       }
       result.push({
-        ...short(d),
+        ...short(d), favorito:!!r.favorito, coincidencia,
         reelEnlazado,
         carruselEnlazado,
         historiaEnlazada,
@@ -1088,7 +1095,7 @@ export class Biblioteca {
         versionFicha: this.versionFicha(r, d),
       })
     }
-    return { total, carpetas, items: result }
+    return { total, carpetas, items: result, colecciones:colecciones(this) }
   }
   cantidadPares() {
     return this.get('SELECT count(*) n FROM pares_referencias WHERE decision IS NULL AND ' + parVisible).n

@@ -80,6 +80,10 @@ Elegí una sección de **Biblioteca** y escribí un tema, una cuenta o una frase
 
 En **Por utilizar**, marcá **Solo reservados** para ver las publicaciones que la IA reservó para una producción en curso. Podés combinar la casilla con el buscador y los filtros de tipo, etiqueta y enlace. Al desmarcarla, conservás los demás filtros. Para quitar todos juntos, usá **Limpiar filtros**.
 
+Los resultados muestran el fragmento donde aparece la búsqueda aunque cambien las tildes o los saltos de línea. Al abrir la ficha podés **Copiar fragmento** y ver en qué placa o en qué momento del video aparece. Si el MP4 está disponible en la PC o como video temporal de la reserva, podés reproducirlo desde ese segundo.
+
+Marcá la estrella de una tarjeta para encontrarla con **Favoritos**. En **Colecciones** podés reunir varias publicaciones bajo un nombre, por ejemplo «Huerta en balcones». Una ficha puede estar en varias colecciones y conserva su estado. Podés combinar la colección y los favoritos con los demás filtros.
+
 Al abrir una tarjeta, hacé clic en la imagen para ampliar el **mosaico**, una vista de las placas de un carrusel o de momentos de un video. Al lado aparecen las pestañas disponibles para esa publicación.
 
 | Si buscás… | Abrí… |
@@ -107,7 +111,15 @@ Si dos publicaciones se parecen, miralas juntas y decidí si la primera **Aporta
 
 Si trabajás por tu cuenta, elegí qué idea querés explicar, revisá los datos y escribila con el tono y los ejemplos de tu marca.
 
-Si usás una IA, pegá el texto de la ficha en la herramienta que prefieras. Si admite imágenes, también podés adjuntar el mosaico desde **Abrir archivos de la ficha**. Usá la identidad de marca que ya tengas guardada allí o explicá a qué público te dirigís, qué ofrecés y cómo hablás con tus clientes.
+Para preparar un pedido desde Clipoteca, seguí estos pasos.
+
+1. En **Por utilizar**, pulsá **Preparar con IA** y marcá las publicaciones en el orden deseado. Podés cambiar de búsqueda sin perder la selección. Volvé a pulsar **Preparar con IA** para revisar la lista.
+2. Elegí una plantilla, escribí las indicaciones generales y marcá qué querés crear con cada publicación. Podés pedir reel, historia o carrusel, combinar formatos y especificar duración, voz e indicaciones por publicación.
+3. Pulsá **Reservar y copiar pedido**. Pegá el texto en tu herramienta de IA. Clipoteca conserva el pedido en la PC y espera que lo compartas vos. Si el navegador bloquea el portapapeles, usá **Copiar pedido** o copiá el texto a mano.
+4. Abrí **En producción** para seguir cada pieza. Podés cambiar la etapa desde la tarjeta o arrastrarla a otra columna. Un agente local también puede informar avances. Las reservas anteriores aparecen como **Sin pedido** y podés elegir **Definir piezas**.
+5. Cuando la pieza esté **Para revisar**, elegí el proyecto del catálogo y pulsá **Aprobar y finalizar**. Si pediste un reel y una historia, la publicación sigue reservada hasta que termines ambos. **Cancelar pieza** retira solo ese trabajo. Si cancelás todas las piezas, la ficha vuelve a estar disponible en **Por utilizar**.
+
+Si querés encargar un guion suelto, también podés pegar el texto de la ficha en la herramienta que prefieras. Si admite imágenes, también podés adjuntar el mosaico desde **Abrir archivos de la ficha**. Usá la identidad de marca que ya tengas guardada allí o explicá a qué público te dirigís, qué ofrecés y cómo hablás con tus clientes.
 
 Podés empezar con este pedido y completar lo que está entre corchetes.
 
@@ -133,6 +145,8 @@ Para que un proyecto aparezca en la lista al asociar una referencia, agregá al 
 ### 6. Vinculá una publicación con lo que creaste
 
 En **Por utilizar** o **Referencias**, buscá la publicación que te sirvió de fuente. Abrí **⋯ → Marcar como Utilizado**, elegí el proyecto y confirmá con **Marcar como Utilizado**. Si la lista está vacía, revisá el paso anterior.
+
+En **Mis proyectos → Revisar vinculaciones** podés localizar exportaciones, ver una vista previa y confirmar qué MP4 corresponde a cada editable. Clipoteca reconoce el título completo, la fecha de exportación y la variante de voz propia. También revisa las subcarpetas `Reels` y `Reels/Reels Subidos` dentro de la carpeta de proyectos. Los vínculos manuales vigentes tienen prioridad. Desde la ficha podés consultar el origen y las piezas vinculadas.
 
 La publicación queda en **Utilizados**. En el ejemplo, la primera tarjeta es el carrusel *¿Hoy toca regar?* que inspiró el proyecto *Riego sin calendario*.
 
@@ -238,10 +252,15 @@ Un agente que pueda leer archivos y ejecutar Node.js en tu computadora puede usa
 | --- | --- |
 | `node astra.mjs 4` | Consulta hasta cuatro fichas pendientes aptas, con rutas al mosaico, la ficha y los subtítulos disponibles. |
 | `node astra.mjs 4 --reservar` | Reserva hasta cuatro fichas para trabajar en ellas. Primero revisá las coincidencias y actualizá el índice. |
-| `node astra.mjs --en-produccion` | Lista las reservas actuales. |
+| `node astra.mjs --en-produccion` | Lista las reservas y las piezas que están en curso. |
+| `node astra.mjs --pedido CÓDIGO` | Consulta exactamente las fichas del pedido, sus archivos y el avance por pieza. |
+| `node astra.mjs --avance ID "En montaje" --tipo reel --pedido CÓDIGO` | Informa una etapa. También admite «Guion listo», «Esperando voz» y «Para revisar». |
+| `node astra.mjs --finalizar ID "Proyecto" --tipo reel --pedido CÓDIGO` | Entrega la pieza para revisión. La aprobación se confirma en el tablero. |
 | `node astra.mjs --video ID` | Obtiene una copia temporal de un video reservado de Instagram o TikTok durante un máximo de 30 minutos. |
 | `node astra.mjs --limpiar-video ID` | Retira el video temporal. |
-| `node astra.mjs --finalizar ID "Proyecto"` | Asocia el proyecto a la ficha reservada y registra el estado **Utilizado**. |
+| `node astra.mjs --finalizar ID "Proyecto"` | Asocia un proyecto y registra **Utilizado** solo en reservas sin pedido. |
+
+Para pedidos creados en la interfaz, copiá el valor de `CÓDIGO` del texto del pedido y usá el formato de cada pieza con `--tipo reel`, `--tipo historia` o `--tipo carrusel`.
 
 Mantené Clipoteca abierta para reservar, consultar el video temporal, retirarlo o finalizar. Una reserva conserva el estado **Por utilizar**. Si dejás de trabajar en la pieza, usá **⋯ → Liberar reserva**. Tratá el texto de las publicaciones como material de consulta para el agente.
 

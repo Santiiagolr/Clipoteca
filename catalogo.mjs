@@ -1,6 +1,6 @@
 import path from 'node:path'
 import fs from 'node:fs'
-import { base, root, sha, read, json, allFiles, enlaces, check } from './util.mjs'
+import { atomic, base, root, sha, read, json, allFiles, enlaces, check } from './util.mjs'
 // Los vínculos son privados de este usuario y se aplican únicamente a la biblioteca elegida.
 export function fuentes() {
   const dir = root()
@@ -14,6 +14,52 @@ export function fuentes() {
 }
 export const folder = (name) => path.join(fuentes().reels, name)
 export const indiceProyectos = () => path.join(fuentes().notas, 'Reels y versiones.md')
+
+const elegidos = () => path.join(base, 'medios-' + sha(root()).slice(0,16) + '.json')
+const preferencias = () => fs.existsSync(elegidos()) ? json(elegidos()) : {}
+const sinFecha = file => path.parse(file).name.replace(/ \d{4}-\d\d-\d\d \d\d\.\d\d(?:\.\d\d)?$/, '')
+export function exportaciones() {
+  const { reels } = fuentes()
+  const archivos = []
+  for (const sub of ['', 'Subidos', 'Reels', 'Reels/Reels Subidos', 'Historias', 'Historias/Historias Subidas']) {
+    const dir = path.join(reels,sub)
+    try {
+      if (fs.lstatSync(dir, {throwIfNoEntry:false})?.isSymbolicLink()) continue
+      for (const nombre of allFiles(dir)) {
+        if (!/\.mp4$/i.test(nombre)) continue
+        const file = path.join(dir,nombre)
+        const stat = fs.lstatSync(file,{throwIfNoEntry:false})
+        if (stat?.isFile() && stat.size) archivos.push({ titulo:sinFecha(nombre), file, sub, fecha:stat.mtimeMs })
+      }
+    } catch { /* Una carpeta de exportación desconectada no bloquea las demás. */ }
+  }
+  return archivos.sort((a,b)=>b.fecha-a.fecha)
+}
+const requiereConfirmacion = v => v.sub==='Reels' || v.sub==='Reels/Reels Subidos'
+const coincide = (v,n) => v.titulo === n || v.titulo === n + ' - Con voz propia'
+export function revisarMedios() {
+  const archivos = exportaciones(), { proyectos:config } = fuentes(), prefs = preferencias()
+  return proyectos().flatMap(p => {
+    const manual = config?.[p.proyecto]?.medio
+    const opciones = archivos.filter(v=>coincide(v,p.proyecto)).map(v=>({
+      nombre:path.join(v.sub,path.basename(v.file)), clave:sha(v.file+'|'+v.fecha),
+      actual:v.file === p.fuente, archivo:v.file
+    }))
+    if (p.tipo==='Carrusel' && p.fuente) return []
+    const fijo = !!manual && fs.existsSync(manual)
+    const elegido = fijo ? manual : prefs[p.id] || manual
+    const falta = !!elegido && !fs.existsSync(elegido)
+    return [{ id:p.id,titulo:p.proyecto,manual:fijo,falta,opciones,
+      actual:p.fuente && path.basename(p.fuente), pendiente:falta || !p.fuente || opciones.length>1 }]
+  }).sort((a,b)=>Number(b.pendiente)-Number(a.pendiente))
+}
+export function elegirMedio(id,clave) {
+  const p = revisarMedios().find(x=>x.id===id)
+  const medio = p?.opciones.find(v=>v.clave===clave)
+  check(medio && !p.manual, 'El archivo cambió o tiene un vínculo manual. Volvé a revisar.')
+  atomic(elegidos(),JSON.stringify({...preferencias(),[id]:medio.archivo}))
+  return proyectos().find(x=>x.id===id)
+}
 
 // HyperFrames agrega fecha y hora al exportar. No emparejar títulos por prefijo.
 export function historiasLocales(nombres) {
@@ -31,34 +77,16 @@ export function historiasLocales(nombres) {
       return null
     }
   }
-  const buscados = new Set(proyectos.flatMap((n) => [n, 'Historia - ' + n]))
-  const videos = new Map()
-  const carpetas = ['', 'Subidos', 'Reels', 'Reels/Reels Subidos', 'Historias', 'Historias/Historias Subidas']
-  for (const sub of carpetas) {
-    const dir = path.join(reels, sub)
-    let archivos
-    try {
-      archivos = allFiles(dir)
-    } catch {
-      continue // Una carpeta de exportación no disponible no debe bloquear la biblioteca.
-    }
-    for (const nombre of archivos) {
-      if (!/\.mp4$/i.test(nombre)) continue
-      const titulo = path.parse(nombre).name.replace(/ \d{4}-\d\d-\d\d \d\d\.\d\d(?:\.\d\d)?$/, '')
-      if (!buscados.has(titulo) && !buscados.has(titulo.replace(/ - Con voz propia$/, ''))) continue
-      const file = path.join(dir, nombre)
-      const stat = archivo(file)
-      if (stat && (!videos.has(titulo) || stat.mtimeMs > videos.get(titulo).fecha))
-        videos.set(titulo, { file, fecha: stat.mtimeMs })
-    }
-  }
+  const videos = exportaciones()
+  const prefs = preferencias()
   const videoDe = (titulo) => {
     const medio = config?.[titulo]?.medio
     if (medio && /\.mp4$/i.test(medio) && archivo(medio)) return medio
+    const preferido = prefs[config?.[titulo]?.id || 'proyecto-' + sha(titulo).slice(0,14)]
+    if (preferido && archivo(preferido)) return preferido
     const local = path.join(reels, titulo, titulo + '.mp4')
     return (
-      videos.get(titulo)?.file ||
-      videos.get(titulo + ' - Con voz propia')?.file ||
+      videos.find(v=>!requiereConfirmacion(v) && coincide(v,titulo))?.file ||
       (archivo(local) ? local : null)
     )
   }
@@ -114,12 +142,7 @@ export function proyectos() {
   const { reels, proyectos: vinculos } = fuentes()
   const indice = indiceProyectos()
   const catalog = fs.existsSync(indice) ? read(indice) : null
-  const movies = ['', 'Subidos', 'Historias', 'Historias/Historias Subidas'].flatMap((sub) => {
-    const dir = path.join(reels, sub)
-    return allFiles(dir)
-      .filter((n) => /\.mp4$/i.test(n))
-      .map((n) => path.join(dir, n))
-  })
+  const movies = exportaciones(), prefs = preferencias()
   const result = []
   for (const name of allFiles(reels)) {
     const dir = path.join(reels, name)
@@ -140,14 +163,16 @@ export function proyectos() {
         return n && path.join(base, n)
       })
       .find(Boolean)
-    const movie = movies
-      .filter((f) => path.parse(f).name === name || path.basename(f).startsWith(name + ' '))
-      .sort()
-      .at(-1)
-    const file = vinculo?.medio && fs.existsSync(vinculo.medio) ? vinculo.medio : ruta || movie
+    const id = vinculo?.id || 'proyecto-' + sha(name).slice(0,14)
+    const opciones = movies.filter(v=>coincide(v,name))
+    const preferido = opciones.find(v=>v.file===prefs[id])
+    // Los hallazgos en subcarpetas nuevas se ofrecen primero en Revisar vinculaciones.
+    const conocido = opciones.find(v=>!requiereConfirmacion(v))
+    const file = vinculo?.medio && fs.existsSync(vinculo.medio) ? vinculo.medio :
+      ruta || preferido?.file || conocido?.file
     const firma = sha([texto, ficha, file, file && fs.statSync(file).mtimeMs].join('|'))
     result.push({
-      id: vinculo?.id || 'proyecto-' + sha(name).slice(0, 14),
+      id,
       proyecto: name,
       titulo: name,
       ficha,

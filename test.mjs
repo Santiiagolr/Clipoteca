@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -11,6 +11,10 @@ process.env.CLIPOTECA_HOME = home
 const { Biblioteca, defaults } = await import('./biblioteca.mjs')
 const { originales, root, enlaces, deps, crearResolver } = await import('./util.mjs')
 const { historicos, proyectos, indiceProyectos } = await import('./catalogo.mjs')
+
+const { crearPedido, avanzar, tablero, organizarColeccion, leerPedido } = await import('./produccion.mjs')
+const { buscar, normalizar } = await import('./busqueda.mjs')
+const { fuentes, revisarMedios, elegirMedio } = await import('./catalogo.mjs')
 
 test('Enlaces contiguos y repetidos', () => {
   const a = 'https://www.instagram.com/p/Ejemplo_1/?x=abc=='
@@ -583,11 +587,6 @@ test('Biblioteca nueva, proyectos opcionales, estados, OCR, vídeo y limpieza', 
   t.after(async () => {
     await lib.running
     lib.db.close()
-    if (
-      path.dirname(home) === path.resolve(os.tmpdir()) &&
-      path.basename(home).startsWith('clipoteca-test-')
-    )
-      fs.rmSync(home, { recursive: true, force: true, maxRetries: 4 })
   })
   assert.deepEqual(lib.lista().carpetas, { referencias: 0, proyectos: 0, utilizados: 0, produccion: 0 })
   assert.equal(historicos().length, 0)
@@ -817,4 +816,129 @@ test('Biblioteca nueva, proyectos opcionales, estados, OCR, vídeo y limpieza', 
   assert.equal(lib.get('PRAGMA integrity_check').integrity_check, 'ok')
   fs.writeFileSync(config, JSON.stringify({ ...vinculo, biblioteca: path.join(home, 'Otra') }))
   assert.deepEqual(proyectos(), [])
+})
+
+function bibliotecaDePrueba(t) {
+  const lib = new Biblioteca({ ...defaults, carpeta: fs.mkdtempSync(path.join(home, 'produccion-')) })
+  t.after(() => lib.db.close())
+  for (const id of ['Uno','Dos','Tres']) {
+    const datos = { id, titulo:'Ejemplo ' + id, origen:'Instagram', tipo:'Foto', placas:[] }
+    lib.run("INSERT INTO refs(id,archivo,entrada,estado,datos) VALUES(?,?,'{}','Por utilizar',?)",
+      id,id,JSON.stringify(datos))
+    lib.exportar(id)
+  }
+  return lib
+}
+function proyectoDePrueba(nombre) {
+  const dir = path.join(fuentes().reels,nombre)
+  fs.mkdirSync(dir,{recursive:true})
+  fs.writeFileSync(path.join(dir,'index.html'),'<title>Demo</title>')
+}
+const solicitar = (lib, id, tipos=['reel']) => ({ ...lib.detail(id), tipos, voz:'A definir' })
+
+test('Un pedido es atómico y sólo reserva la selección exacta en el orden elegido', t => {
+  const lib=bibliotecaDePrueba(t)
+  const fichas=[solicitar(lib,'Tres'), solicitar(lib,'Uno')]
+  assert.throws(()=>crearPedido(lib,{fichas:[fichas[0],{...fichas[1],versionFicha:'otra'}]}),/selección cambió/)
+  assert.throws(()=>crearPedido(lib,{fichas:[fichas[0],{...fichas[1],tipos:[]}]}),/una pieza/)
+  assert.equal(lib.get('SELECT COUNT(*) n FROM pedidos').n,0)
+  assert.equal(lib.detail('Tres').reservada,false)
+  const {id}=crearPedido(lib,{fichas})
+  assert.equal(lib.detail('Dos').reservada,false)
+  assert.deepEqual(leerPedido(lib,id).fichas.map(f=>f.post),['Tres','Uno'])
+  assert.throws(()=>crearPedido(lib,{fichas:[solicitar(lib,'Uno')],adoptar:true}),/pedido activo/)
+  assert.throws(()=>lib.estado('Uno','Referencia',null,lib.detail('Uno').versionFicha),/pedido activo/)
+  lib.organizar('liberar',[lib.detail('Tres')])
+  assert.equal(lib.detail('Tres').reservada,false)
+  assert.equal(lib.detail('Uno').reservada,true)
+  assert.equal(tablero(lib).grupos.length,1)
+})
+
+test('Cada pieza requiere revisión humana y el post se libera con la última aprobación', t => {
+  const lib=bibliotecaDePrueba(t)
+  proyectoDePrueba('Producto A')
+  proyectoDePrueba('Otra historia')
+  const pedido=crearPedido(lib,{fichas:[solicitar(lib,'Uno',['reel','historia','carrusel'])]}).id
+  const paso=(tipo,etapa,proyecto,revision)=>avanzar(lib,{id:'Uno',tipo,pedido,etapa,proyecto,revision},revision!=null)
+  assert.throws(()=>paso('reel','Finalizado','Producto A'),/manual/)
+  assert.throws(()=>paso('reel','Finalizado','Producto A',0),/revisión/)
+  paso('reel','En montaje')
+  assert.throws(()=>paso('reel','Guion listo'),/manual/)
+  paso('reel','Para revisar','Producto A')
+  assert.throws(()=>paso('reel','Finalizado',null,1),/cambió/)
+  paso('reel','Finalizado',null,2)
+  assert.equal(lib.detail('Uno').reservada,true)
+  paso('carrusel','Cancelado',null,0)
+  assert.equal(lib.detail('Uno').reservada,true)
+  paso('historia','Para revisar','Otra historia')
+  paso('historia','Finalizado',null,1)
+  const f=lib.detail('Uno')
+  assert.equal(f.estado,'Utilizado')
+  assert.equal(f.reservada,false)
+  assert.equal(f.historiaEnlazada && f.reelEnlazado,true)
+  assert.equal(f.carruselEnlazado,false)
+  assert.deepEqual(f.resultados,{reel:'Producto A',historia:'Otra historia'})
+  assert.equal(lib.lista({carpeta:'utilizados',enlace:'ambos'}).total,1)
+  assert.throws(()=>paso('reel','En montaje'),/cerró/)
+  assert.deepEqual(lib.all('PRAGMA foreign_key_check'),[])
+})
+
+test('Reservas anteriores, filtros acumulables y eliminación directa con limpieza de dependencias', t => {
+  const lib=bibliotecaDePrueba(t)
+  const {id:coleccion}=organizarColeccion(lib,{accion:'crear',nombre:'Ideas'})
+  organizarColeccion(lib,{accion:'asignar',coleccion,ids:['Uno','Tres'],valor:true})
+  organizarColeccion(lib,{accion:'favorito',ids:['Uno','Dos'],valor:true})
+  lib.organizar('producir',[lib.detail('Uno')])
+  assert.equal(tablero(lib).grupos[0].piezas[0].tipo,'Sin pedido')
+  const consulta={carpeta:'produccion',favoritos:true,coleccion,soloReservadas:true,tipo:'Foto',buscar:'ejémplo'}
+  assert.deepEqual(lib.lista(consulta).items.map(x=>x.id),['Uno'])
+  const {id:pedido}=crearPedido(lib,{fichas:[solicitar(lib,'Uno',['historia'])],adoptar:true})
+  avanzar(lib,{id:'Uno',tipo:'historia',pedido,etapa:'Cancelado',revision:0},true)
+  assert.equal(lib.lista(consulta).total,0)
+  assert.equal(lib.detail('Uno').estado,'Por utilizar')
+  crearPedido(lib,{fichas:[solicitar(lib,'Uno')]})
+  const f=lib.detail('Uno')
+  const carpeta=lib.carpetaFicha(f.id)
+  assert.throws(()=>lib.organizar('eliminar',[f]),/Confirmá/)
+  lib.organizar('eliminar',[f],true)
+  assert(!fs.existsSync(carpeta))
+  for(const tabla of ['piezas','historial_produccion','favoritos','coleccion_refs'])
+    assert.equal(lib.get('SELECT count(*) n FROM '+tabla+' WHERE post=?','Uno').n,0)
+  assert.equal(lib.get('SELECT count(*) n FROM pedidos').n,0)
+  assert.equal(lib.lista({carpeta:'produccion',coleccion}).total,1)
+  assert.deepEqual(lib.all('PRAGMA foreign_key_check'),[])
+})
+
+test('El buscador conserva la placa y el segundo de una coincidencia con tildes y saltos', () => {
+  const ficha={placas:[{etiqueta:'1'},{etiqueta:'2',ocr:'El limón\nmaduro'}],
+    transcripcion:'Primera parte. Otro ejemplo.',
+    segmentos:[{inicio:0,texto:'Primera parte.'},{inicio:66.3,texto:'Otro ejemplo.'}]}
+  const r=buscar(ficha,normalizar('limon  MADURO'))
+  assert.equal(r.ubicacion,'Placa 2 de 2')
+  assert.equal(r.texto,'limón maduro')
+  const v=buscar(ficha,'otro ejemplo')
+  assert.equal(v.ubicacion,'Reel · 1:06')
+  assert.equal(v.segundo,66.3)
+})
+
+test('Una exportación nueva requiere confirmación y un título más largo no se vincula por prefijo', () => {
+  const nombre='Huerta en casa'
+  proyectoDePrueba(nombre)
+  const dir=path.join(fuentes().reels,'Reels','Reels Subidos')
+  fs.mkdirSync(dir,{recursive:true})
+  fs.writeFileSync(path.join(dir,nombre+' y jardín.mp4'),'otro')
+  const video=path.join(dir,nombre+' - Con voz propia 2026-01-04 12.34.56.mp4')
+  fs.writeFileSync(video,'demo')
+  const revisar=()=>revisarMedios().find(p=>p.titulo===nombre)
+  const p=revisar()
+  assert.equal(p.opciones.length,1)
+  assert.equal(p.actual,undefined)
+  assert.throws(()=>elegirMedio(p.id,'sin-clave'),/archivo cambió/)
+  assert.equal(elegirMedio(p.id,p.opciones[0].clave).fuente,video)
+  assert.equal(revisar().actual,path.basename(video))
+})
+
+after(() => {
+  if (path.dirname(home) === path.resolve(os.tmpdir()) && path.basename(home).startsWith('clipoteca-test-'))
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 4 })
 })
