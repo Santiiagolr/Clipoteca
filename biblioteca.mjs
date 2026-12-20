@@ -992,6 +992,7 @@ export class Biblioteca {
   lista({
     buscar = '',
     soloHistoria = false,
+    soloReservadas = false,
     etiqueta = '',
     enlace = '',
     estado = '',
@@ -1006,6 +1007,7 @@ export class Biblioteca {
     const carpetas = contadores()
     if (carpeta === 'archivados') carpeta = 'utilizados'
     const recientes = carpeta === 'recientes'
+    const filtrarReservas = carpeta === 'produccion' && soloReservadas === true
     check(enlace === '' || Object.hasOwn(filtrosEnlace, enlace), 'Filtro de enlace inválido.')
     check(['', 'Historia', 'Reel', 'Carrusel'].includes(etiqueta), 'Filtro de etiqueta inválido.')
     check((recientes || Object.hasOwn(carpetas, carpeta)) && Array.isArray(ocultos), 'Filtro inválido.')
@@ -1014,14 +1016,14 @@ export class Biblioteca {
       'Paginación inválida.',
     )
     // Contar sin trasladar los textos de todas las fichas a JavaScript.
-    const grupos = this.all(`SELECT estado,propia,archivada,count(*) n FROM refs
+    const grupos = this.all(`SELECT estado,propia,archivada,count(*) n,sum(reservada) reservadas FROM refs
       WHERE datos IS NOT NULL GROUP BY estado,propia,archivada`)
     let total = 0
     for (const r of grupos) {
       const scope = ubicacion(r)
       carpetas[scope] += r.n
       if ((recientes ? !r.archivada && !r.propia : scope === carpeta) && (!estado || estado === r.estado))
-        total += r.n
+        total += filtrarReservas ? r.reservadas : r.n
     }
     const where = ['datos IS NOT NULL']
     const params = []
@@ -1035,6 +1037,7 @@ export class Biblioteca {
       where.push('estado=?')
       params.push(estado)
     }
+    if (filtrarReservas) where.push('reservada=1')
     // Sin filtros de contenido SQLite puede traer directamente la página solicitada.
     const filtrar = q || soloHistoria || etiqueta || tipo || ocultos.length || enlace
     if (filtrar) total = 0

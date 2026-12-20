@@ -18,7 +18,7 @@ En **Referencias** guardás las publicaciones que querés consultar más adelant
 
 ## Instalar en Windows
 
-1. Abrí la [página de descargas](https://github.com/Santiiagolr/clipoteca/releases/latest). En **Assets**, descargá el archivo **`Clipoteca-Setup-1.0.9-x64.exe`**. Ese es el instalador completo. Los archivos **Source code** son para desarrollo.
+1. Abrí la [página de descargas](https://github.com/Santiiagolr/clipoteca/releases/latest). En **Assets**, descargá el archivo **`Clipoteca-Setup-1.0.10-x64.exe`**. Ese es el instalador completo. Los archivos **Source code** son para desarrollo.
 2. Reservá **3 GB libres** además del instalador y espacio para tu biblioteca. Si tenés Clipoteca abierta, cerrala. Hacé doble clic en el archivo descargado y seguí el asistente.
 3. Para empezar, dejá las opciones predeterminadas. La instalación incluye el reconocimiento de texto y el modelo de voz Whisper Large V3 Turbo, que funciona con el procesador de la computadora. Si falta Microsoft Visual C++ x64, el asistente lo descarga y puede pedir permisos de administrador. Si pide reiniciar, reiniciá Windows y ejecutá el instalador otra vez.
 4. Abrí **Clipoteca** desde el menú **Inicio**. También podés crear un acceso directo en el escritorio si el asistente ofrece esa opción. La primera vez vas a ver **Biblioteca → Por utilizar** vacía. Ya podés guardar tu primer enlace.
@@ -26,10 +26,10 @@ En **Referencias** guardás las publicaciones que querés consultar más adelant
 <details>
 <summary>Cómo comprobar la descarga antes de instalar</summary>
 
-El instalador se distribuye sin firma comercial. Para verificar que el archivo esté completo, descargá también `Clipoteca-Setup-1.0.9-x64.exe.sha256` desde la misma versión. Abrí PowerShell en la carpeta que contiene los dos archivos y ejecutá lo siguiente.
+El instalador se distribuye sin firma comercial. Para verificar que el archivo esté completo, descargá también `Clipoteca-Setup-1.0.10-x64.exe.sha256` desde la misma versión. Abrí PowerShell en la carpeta que contiene los dos archivos y ejecutá lo siguiente.
 
 ```powershell
-$archivo = '.\Clipoteca-Setup-1.0.9-x64.exe'
+$archivo = '.\Clipoteca-Setup-1.0.10-x64.exe'
 $esperado = ((Get-Content -LiteralPath "$archivo.sha256" -Raw) -split '\s+')[0]
 (Get-FileHash -LiteralPath $archivo -Algorithm SHA256).Hash -eq $esperado
 ```
@@ -77,6 +77,8 @@ TikTok debe permitir el acceso público a la publicación. Para fotos y carrusel
 ### 2. Encontrá y leé una ficha
 
 Elegí una sección de **Biblioteca** y escribí un tema, una cuenta o una frase en el buscador. Con **Todos los tipos** podés limitar los resultados, por ejemplo a carruseles. Si te falta alguna ficha, probá **Limpiar filtros** o buscala en otra sección.
+
+En **Por utilizar**, marcá **Solo reservados** para ver las publicaciones que la IA reservó para una producción en curso. Podés combinar la casilla con el buscador y los filtros de tipo, etiqueta y enlace. Al desmarcarla, conservás los demás filtros. Para quitar todos juntos, usá **Limpiar filtros**.
 
 Al abrir una tarjeta, hacé clic en la imagen para ampliar el **mosaico**, una vista de las placas de un carrusel o de momentos de un video. Al lado aparecen las pestañas disponibles para esa publicación.
 

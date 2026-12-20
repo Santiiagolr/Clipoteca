@@ -474,6 +474,42 @@ test('El material del catálogo en Utilizados muestra la pieza creada y conserva
   assert.equal(usadas('Reel').total, 1)
 })
 
+test('Solo reservados en Por utilizar combina filtros antes de paginar y respeta las liberaciones', (t) => {
+  const carpeta = fs.mkdtempSync(path.join(home, 'reservadas-'))
+  const lib = new Biblioteca({ ...defaults, carpeta })
+  t.after(() => lib.db.close())
+  for (const id of ['A', 'B', 'C', 'D', 'E']) {
+    const datos = {
+      id, titulo: id === 'C' ? 'Huerta' : 'Jardín', origen: 'Instagram',
+      tipo: id === 'B' ? 'Reel' : 'Foto', historia: id !== 'D', placas: [],
+    }
+    lib.run(
+      "INSERT INTO refs(id,archivo,entrada,estado,datos) VALUES(?,?,'{}','Por utilizar',?)",
+      id, id, JSON.stringify(datos),
+    )
+    if (id !== 'B') lib.run("INSERT INTO enlaces_post VALUES(?,'reel',?)", id, path.join(home, id + '.mp4'))
+    lib.exportar(id)
+  }
+  const lista = (opciones) => lib.lista({ carpeta: 'produccion', soloReservadas: true, ...opciones })
+  assert.equal(lista().total, 0)
+  lib.organizar('producir', ['A', 'B', 'C', 'D'].map((id) => lib.detail(id)))
+  const pagina = lista({ limit: 2, offset: 2 })
+  assert.equal(pagina.total, 4)
+  assert.equal(pagina.carpetas.produccion, 5)
+  assert.deepEqual(pagina.items.map((r) => r.id), ['B', 'A'])
+  assert.ok(pagina.items.every((r) => r.reservada))
+  assert.equal(lista({ soloReservadas: false }).total, 5)
+  assert.equal(lista({ carpeta: 'recientes' }).total, 5)
+  assert.equal(lista({ ocultos: ['Foto'] }).total, 1)
+  assert.equal(lista({ etiqueta: 'Historia' }).total, 3)
+  assert.equal(lista({ enlace: 'reel' }).total, 3)
+  const filtros = { buscar: 'jardin', tipo: 'Foto', etiqueta: 'Historia', enlace: 'reel' }
+  assert.deepEqual(lista(filtros).items.map((r) => r.id), ['A'])
+  lib.organizar('liberar', [lib.detail('A')])
+  assert.equal(lista(filtros).total, 0)
+  assert.equal(lista({ ...filtros, soloReservadas: false }).total, 2)
+})
+
 test('La paginación mantiene el orden, los totales, las búsquedas y las versiones de las fichas', (t) => {
   const carpeta = fs.mkdtempSync(path.join(home, 'paginas-'))
   const lib = new Biblioteca({ ...defaults, carpeta })

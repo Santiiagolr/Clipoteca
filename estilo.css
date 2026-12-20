@@ -392,6 +392,20 @@ p {
   cursor: pointer;
   padding: 0;
 }
+#filtroReserva {
+  flex: none;
+  margin: 0;
+  padding: 0 13px;
+  min-height: 42px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--field);
+  cursor: pointer;
+}
+#filtroReserva input {
+  cursor: pointer;
+}
+#filtroReserva:hover,
 .filterIcon:hover {
   background: var(--hover);
 }
@@ -506,6 +520,7 @@ summary,
 .dropdown summary:hover {
   background: var(--hover);
 }
+#filtroReserva:has(:checked),
 .filterControl .filtered summary,
 .filterIcon:has(option:checked:not([value=''])) {
   border-color: var(--gold);

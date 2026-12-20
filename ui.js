@@ -326,6 +326,7 @@ $('#allTypes').onclick = () => {
 function clearFilters() {
   $('#buscar').value = ''
   $('#estado').value = ''
+  $('#soloReservadas').checked = false
   linkFilter.clear()
   tagFilter.clear()
 }
@@ -333,7 +334,7 @@ $('#reset').onclick = () => {
   clearFilters()
   applyTypes([])
 }
-for (const e of ['#buscar', '#estado']) $(e).oninput = filterChange
+for (const e of ['#buscar', '#estado', '#soloReservadas']) $(e).oninput = filterChange
 function selectedRows() {
   return visible.filter((r) => selected.has(r.id))
 }
@@ -409,11 +410,12 @@ async function library() {
   const seq = ++version
   const buscar = $('#buscar').value,
     estado = $('#estado').value,
+    soloReservadas = shelf === 'produccion' && $('#soloReservadas').checked,
     enlace = linkFilter.value(),
     etiqueta = tagFilter.value()
   $('output[for="estado"]').value = $('#estado').selectedOptions[0].textContent
   const r = await api('lista', {
-    buscar, estado, enlace, etiqueta, carpeta: shelf, ocultos: hiddenTypes, limit,
+    buscar, estado, enlace, etiqueta, soloReservadas, carpeta: shelf, ocultos: hiddenTypes, limit,
   })
   if (seq !== version) return
   for (const a of document.querySelectorAll('[data-shelf]')) {
@@ -422,7 +424,7 @@ async function library() {
     if (key === shelf) a.setAttribute('aria-current', 'page')
     else a.removeAttribute('aria-current')
   }
-  $('#filtered').hidden = !buscar.trim() && !estado && !enlace && !etiqueta && !hiddenTypes.length
+  $('#filtered').hidden = !buscar.trim() && !estado && !enlace && !etiqueta && !soloReservadas && !hiddenTypes.length
   $('#total').textContent = r.total === 1 ? '1 resultado' : r.total + ' resultados'
   const previous = new Map(visible.map((r) => [r.id, r.versionFicha]))
   visible = r.items
@@ -1061,6 +1063,7 @@ async function route() {
     const next =
       folder === 'archivados' ? 'utilizados' : Object.hasOwn(names, folder) ? folder : defaultShelf
     $('#filtroEstado').hidden = next !== 'proyectos'
+    $('#filtroReserva').hidden = next !== 'produccion'
     $('#filtroEtiqueta').hidden = next === 'referencias'
     $('#filtroEnlace').hidden = next === 'referencias'
     if (shelf !== next) {
