@@ -39,6 +39,7 @@ try {
     'video.mjs',
     'util.mjs',
     'instagram.mjs',
+    'facebook.mjs',
     'redes.mjs',
     'procesar.mjs',
     'lote.mjs',

@@ -176,11 +176,110 @@ test('TikTok valida el ID y todas las imágenes en orden para las publicaciones 
   assert.throws(() => datosFotos(item, id))
 })
 
-test('Abrir archivos sigue la carpeta actual de cada ficha de Instagram y TikTok', (t) => {
+test('Facebook reúne variantes de video, conserva parámetros de identidad y mezcla redes', async t => {
+  const n = '7123456789012345678'
+  const base = 'https://www.facebook.com/'
+  const video = base + 'reel/' + n + '/'
+  const foto = base + 'photo/?fbid=' + n
+  const texto = 'Mirá ' + video + '?mibextid=privado' + 'https://www.instagram.com/p/' + n + '/' +
+    'https://m.facebook.com/watch/?ref=perfil&v=' + n + '&t=20' +
+    'https://www.tiktok.com/@demo/video/' + n + ' facebook.com/pagina/videos/nota/' + n + '/' +
+    ' facebook.com/photo.php?fbid=' + n + '&set=grupo ' + base + 'perfil/photos/a.100/' + n +
+    ' facebook.com/video.php?v=' + n + ' facebook.com/watch/live/?v=' + n
+  const lib = new Biblioteca({ ...defaults, carpeta: fs.mkdtempSync(path.join(home, 'facebook-')) })
+  t.after(() => lib.db.close())
+  lib.start = () => {}
+  const lote = lib.links(texto, true)
+  assert.deepEqual(lote.orden, [0, 1, 0, 2, 0, 3, 3, 0, 0])
+  assert.deepEqual(lote.items.map(r => r.id), ['fb_' + n, n, 'tt_' + n, 'fb_f_' + n])
+  assert.equal(lote.items[0].url, video)
+  assert.equal(lote.items[3].url, foto)
+  assert.equal(lote.items[0].origen, 'Facebook')
+  assert(!lib.get('SELECT entrada FROM refs WHERE id=?', 'fb_' + n).entrada.includes('privado'))
+  assert.equal(lib.links(video).items[0].existente, 'Pendiente')
+  lib.cancelar('fb_' + n)
+  lib.retry('fb_' + n)
+  lib.cancelar('fb_' + n)
+  lib.retirar('fb_' + n)
+  lib.run('UPDATE refs SET tarea=NULL WHERE id=?', 'fb_f_' + n)
+  assert(lib.queue().some(r => r.url === foto))
+})
+
+test('Facebook resuelve compartidos con límites, caché y claves de publicación estables', async () => {
+  const pfbid = 'pfbid' + 'XyZ12'.repeat(20)
+  const destinos = { foto: '/photo.php?fbid=123456&ref=perfil', reel: '/watch?v=654321&fbclid=test',
+    publicacion: '/pagina/posts/' + pfbid + '?tracking=1', corto: 'https://www.facebook.com/share/r/reel/' }
+  let visitas = 0
+  const resolver = crearResolver(async (url, options) => {
+    assert.equal(options.redirect, 'manual')
+    assert(!url.includes('mibextid'))
+    visitas++
+    return new Response(null, { status: 302, headers: { location: destinos[url.split('/').at(-2)] } })
+  })
+  const texto = 'facebook.com/share/p/publicacion/?mibextid=A https://fb.watch/corto/ ' +
+    'https://facebook.com/share/foto/ https://facebook.com/share/r/reel/ https://facebook.com/reel/654321/'
+  const previa = await resolver(texto)
+  const { links, orden } = enlaces(previa.directos)
+  assert.deepEqual(previa.fallidos, [])
+  assert.deepEqual(orden, [0, 1, 2, 1, 1])
+  assert(links[0].id.length <= 64)
+  assert.equal(links[0].url, 'https://www.facebook.com/pagina/posts/' + pfbid + '/')
+  assert.equal(links[0].id, enlaces('facebook.com/story.php?id=123456&story_fbid=' + pfbid).links[0].id)
+  assert.equal(links[1].id, 'fb_654321')
+  assert.equal(links[2].id, 'fb_f_123456')
+  assert.equal(enlaces('facebook.com/groups/grupo/permalink/543210/').links[0].url,
+    'https://www.facebook.com/groups/grupo/posts/543210/')
+  const consultas = visitas
+  assert.deepEqual(await resolver(texto), previa)
+  assert.equal(visitas, consultas)
+})
+
+test('Facebook descarta perfiles, destinos externos y bucles, y permite reintentar', async () => {
+  for (const url of ['falso.facebook.com/reel/123456', 'facebook.com.ajeno.org/reel/123456',
+    'facebook.com/login/?next=/reel/123456', 'facebook.com/watch/?v=123456&v=654321',
+    'facebook.com/photo/?fbid=123abc', 'facebook.com/pagina/', 'facebook.com/share/p/Ejemplo/'])
+    assert.equal(enlaces(url).links.length, 0)
+  const share = 'https://www.facebook.com/share/v/Ejemplo/'
+  for (const location of [share, 'https://www.instagram.com/p/Otro/', 'http://facebook.com/reel/123456',
+    'https://www.facebook.com.ajeno.org/reel/123456', 'https://a@www.facebook.com/reel/123456',
+    'https://www.facebook.com:9000/reel/123456', '/login/?next=/reel/123456']) {
+    let visitas = 0, valido = false
+    const resolver = crearResolver(async () => {
+      visitas++
+      return new Response(null, { status: 302, headers: { location: valido ? '/reel/123456/' : location } })
+    })
+    const { directos, fallidos } = await resolver(share + ' instagram.com/p/Normal/')
+    assert.deepEqual(fallidos, [share])
+    assert(visitas <= 4)
+    assert.deepEqual(enlaces(directos).links.map(r => r.id), ['Normal'])
+    valido = true
+    assert.equal(enlaces((await resolver(share)).directos).links[0].id, 'fb_123456')
+  }
+})
+
+test('Facebook exige la publicación correcta y todas las placas de un origen válido', async () => {
+  const { validarPublicacion } = await import('./facebook.mjs')
+  const { descargarRed, esRed } = await import('./redes.mjs')
+  const ref = enlaces('facebook.com/pagina/posts/123456/').links[0]
+  const datos = { id: '123456', total: 2, items: [
+    { tipo: 'Photo', id: '123457', url: 'https://scontent.example.fbcdn.net/a.jpg' },
+    { tipo: 'Video', id: '123458' },
+  ] }
+  assert(esRed('Facebook'))
+  validarPublicacion(ref, datos)
+  assert.throws(() => validarPublicacion(ref, { ...datos, total: 3 }), /no mostró todas/)
+  assert.throws(() => validarPublicacion(ref, { ...datos, id: '123457' }), /otra publicación/)
+  datos.items[0].url = 'https://scontent.fbcdn.net.ajeno.org/a.jpg'
+  assert.throws(() => validarPublicacion(ref, datos))
+  await assert.rejects(descargarRed({ ...ref, id: 'fb_123458' }, home, {}, new AbortController().signal, () => {}), /inválido/)
+  await assert.rejects(descargarRed(ref, home, {}, AbortSignal.abort(), () => {}), { name: 'AbortError' })
+})
+
+test('Abrir archivos sigue la carpeta actual de cada ficha de Instagram, TikTok y Facebook', (t) => {
   const carpeta = fs.mkdtempSync(path.join(home, 'Biblioteca con espacios - '))
   const lib = new Biblioteca({ ...defaults, carpeta })
   t.after(() => lib.db.close())
-  for (const [origen, id] of [['Instagram', 'Ejemplo_1'], ['TikTok', 'tt_7123456789012345678']]) {
+  for (const [origen, id] of [['Instagram', 'Ejemplo_1'], ['TikTok', 'tt_7123456789012345678'], ['Facebook', 'fb_123456']]) {
     const datos = { id, origen, tipo: 'Reel', titulo: 'Café, azúcar y té', placas: [] }
     lib.run(
       "INSERT INTO refs (id,archivo,entrada,estado,datos) VALUES(?,?,'{}','Por utilizar',?)",

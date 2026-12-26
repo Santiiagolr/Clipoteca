@@ -378,7 +378,7 @@ export class Biblioteca {
     return this.all(`SELECT ${columnas} FROM refs r
       WHERE r.tarea IN ('Pendiente','Procesando') OR r.rowid IN (
         SELECT rowid FROM refs
-        WHERE tarea IS NOT NULL OR (archivada=0 AND propia=0 AND json_extract(entrada,'$.origen') IN ('Instagram','TikTok'))
+        WHERE tarea IS NOT NULL OR (archivada=0 AND propia=0 AND json_extract(entrada,'$.origen') IN ('Instagram','TikTok','Facebook'))
         ORDER BY turno DESC LIMIT 500
       )
       ORDER BY r.turno DESC`)
@@ -398,7 +398,7 @@ export class Biblioteca {
   retirar(id) {
     check(
       this.run(
-        "DELETE FROM refs WHERE id=? AND tarea='Error' AND datos IS NULL AND json_extract(entrada,'$.origen') IN ('Instagram','TikTok')",
+        "DELETE FROM refs WHERE id=? AND tarea='Error' AND datos IS NULL AND json_extract(entrada,'$.origen') IN ('Instagram','TikTok','Facebook')",
         id,
       ).changes,
       'Solo se puede retirar una descarga fallida que no tenga material guardado.',
@@ -556,7 +556,7 @@ export class Biblioteca {
         .slice(0, 700)
       const motivo = signal.aborted
         ? 'Cancelada'
-        : /cookies-from-browser|login required|authentication|rate.limit/i.test(detalle)
+        : parse(row.entrada).origen === 'Instagram' && /cookies-from-browser|login required|authentication|rate.limit/i.test(detalle)
           ? 'Instagram limitó el acceso. Verificá el enlace o iniciá sesión en Edge desde Configuración.'
           : detalle
       this.run("UPDATE refs SET tarea='Error',paso=?,actualizada=? WHERE id=?", motivo, now(), id)
@@ -798,7 +798,7 @@ export class Biblioteca {
             srt,
             datos.carpeta,
           )
-          if (!['Instagram', 'TikTok'].includes(datos.origen))
+          if (!['Instagram', 'TikTok', 'Facebook'].includes(datos.origen))
             this.run('INSERT OR IGNORE INTO exclusiones(id) VALUES(?)', id)
           this.run('DELETE FROM pares WHERE a=? OR b=?', id, id)
           this.run('DELETE FROM eventos WHERE id=?', id)

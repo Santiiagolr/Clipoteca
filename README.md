@@ -1,12 +1,12 @@
 # Clipoteca
 
-Clipoteca es una biblioteca de publicaciones de Instagram y TikTok para **Windows 10 y 11 de 64 bits (x64)**. Pegás un enlace y obtenés una ficha con un resumen visual, la descripción y el texto extraído de las imágenes o del audio. Después podés buscar una idea por tema y ver si ya la usaste en algún proyecto.
+Clipoteca es una biblioteca de publicaciones de Instagram, TikTok y Facebook para **Windows 10 y 11 de 64 bits (x64)**. Pegás un enlace y obtenés una ficha con un resumen visual, la descripción y el texto extraído de las imágenes o del audio. Después podés buscar una idea por tema y ver si ya la usaste en algún proyecto.
 
 Creé Clipoteca porque necesitaba ordenar las referencias que encontraba en internet y tenerlas a mano al crear contenido para una marca. La comparto como proyecto de código abierto por si también te sirve.
 
 La idea inicial fue que una IA pudiera consultar esas fichas junto con la **identidad de la marca**, ya guardada en tu herramienta de IA o proporcionada en el momento. Con ese contexto, podés pedirle contenido publicitario o útil para tu público, como un anuncio, un guion o una guía práctica. También podés consultar el material y crear el contenido por tu cuenta.
 
-[Descargar Clipoteca para Windows](https://github.com/Santiiagolr/clipoteca/releases/latest) · [Instalación](#instalar-en-windows) · [TikTok](#enlaces-de-tiktok) · [Tutorial](#cómo-usar-clipoteca) · [Guía técnica](#guía-técnica)
+[Descargar Clipoteca para Windows](https://github.com/Santiiagolr/clipoteca/releases/latest) · [Instalación](#instalar-en-windows) · [Facebook](#enlaces-de-facebook) · [TikTok](#enlaces-de-tiktok) · [Tutorial](#cómo-usar-clipoteca) · [Guía técnica](#guía-técnica)
 
 ## Un vistazo a la biblioteca
 
@@ -18,7 +18,7 @@ En **Referencias** guardás las publicaciones que querés consultar más adelant
 
 ## Instalar en Windows
 
-1. Abrí la [página de descargas](https://github.com/Santiiagolr/clipoteca/releases/latest). En **Assets**, descargá el archivo **`Clipoteca-Setup-1.0.10-x64.exe`**. Ese es el instalador completo. Los archivos **Source code** son para desarrollo.
+1. Abrí la [página de descargas](https://github.com/Santiiagolr/clipoteca/releases/latest). En **Assets**, descargá el archivo **`Clipoteca-Setup-1.1.5-x64.exe`**. Ese es el instalador completo. Los archivos **Source code** son para desarrollo.
 2. Reservá **3 GB libres** además del instalador y espacio para tu biblioteca. Si tenés Clipoteca abierta, cerrala. Hacé doble clic en el archivo descargado y seguí el asistente.
 3. Para empezar, dejá las opciones predeterminadas. La instalación incluye el reconocimiento de texto y el modelo de voz Whisper Large V3 Turbo, que funciona con el procesador de la computadora. Si falta Microsoft Visual C++ x64, el asistente lo descarga y puede pedir permisos de administrador. Si pide reiniciar, reiniciá Windows y ejecutá el instalador otra vez.
 4. Abrí **Clipoteca** desde el menú **Inicio**. También podés crear un acceso directo en el escritorio si el asistente ofrece esa opción. La primera vez vas a ver **Biblioteca → Por utilizar** vacía. Ya podés guardar tu primer enlace.
@@ -26,10 +26,10 @@ En **Referencias** guardás las publicaciones que querés consultar más adelant
 <details>
 <summary>Cómo comprobar la descarga antes de instalar</summary>
 
-El instalador se distribuye sin firma comercial. Para verificar que el archivo esté completo, descargá también `Clipoteca-Setup-1.0.10-x64.exe.sha256` desde la misma versión. Abrí PowerShell en la carpeta que contiene los dos archivos y ejecutá lo siguiente.
+El instalador se distribuye sin firma comercial. Para verificar que el archivo esté completo, descargá también `Clipoteca-Setup-1.1.5-x64.exe.sha256` desde la misma versión. Abrí PowerShell en la carpeta que contiene los dos archivos y ejecutá lo siguiente.
 
 ```powershell
-$archivo = '.\Clipoteca-Setup-1.0.10-x64.exe'
+$archivo = '.\Clipoteca-Setup-1.1.5-x64.exe'
 $esperado = ((Get-Content -LiteralPath "$archivo.sha256" -Raw) -split '\s+')[0]
 (Get-FileHash -LiteralPath $archivo -Algorithm SHA256).Hash -eq $esperado
 ```
@@ -51,12 +51,27 @@ Después abrí **Configuración**, activá **Usar la GPU para transcribir** y pu
 
 ### 1. Guardá una publicación
 
-1. En Instagram o TikTok, abrí una publicación que tengas permiso para consultar y usá **Copiar enlace**.
-2. En Clipoteca, hacé clic en **Agregar enlaces** o entrá en **Descargar**. Pegá el enlace en el recuadro. Podés mezclar enlaces directos, compartidos de Instagram (`/share/`) y cortos de TikTok en un mismo mensaje.
+1. En Instagram, TikTok o Facebook, abrí una publicación que tengas permiso para consultar y usá **Copiar enlace**.
+2. En Clipoteca, hacé clic en **Agregar enlaces** o entrá en **Descargar**. Pegá el enlace en el recuadro. Podés mezclar enlaces directos, compartidos de Instagram (`/share/`), cortos de TikTok y compartidos de Facebook en un mismo mensaje.
 3. Revisá la lista. Clipoteca distingue los enlaces nuevos, los que ya están en tu biblioteca y los repetidos dentro del mensaje. Pulsá **Procesar lote** para agregar los nuevos.
 4. Seguí el avance en **Cola de procesamiento**. Los envíos más recientes aparecen arriba. Clipoteca procesa primero los que llevan más tiempo esperando. Al reintentar una descarga, vuelve a entrar como un envío nuevo. Cuando termine, entrá en **Biblioteca → Por utilizar** y abrí la tarjeta.
 
 Si el botón está desactivado, revisá si se detectó algún enlace nuevo. Para una publicación que ya estaba guardada, usá **Ver referencia**.
+
+#### Enlaces de Facebook
+
+Pegá la dirección de una publicación pública que se pueda abrir sin iniciar sesión. Podés mezclarla con enlaces de Instagram y TikTok. Clipoteca reconoce estas variantes desde la versión 1.1.5 para Windows.
+
+| Contenido | Ejemplos de dirección |
+| --- | --- |
+| Reel o video | /reel/ID/, /watch/?v=ID, /cuenta/videos/ID/ o /video.php?v=ID |
+| Foto | /photo/?fbid=ID, /photo.php?fbid=ID o /cuenta/photos/ID/ |
+| Publicación con fotos o videos | /cuenta/posts/ID/, /groups/grupo/posts/ID/ o /permalink.php?story_fbid=ID&id=CUENTA |
+| Compartido | facebook.com/share/r/…, /share/v/…, /share/p/… o fb.watch/… |
+
+Si Facebook redirige un enlace compartido a la publicación, Clipoteca guarda la dirección directa sin parámetros de seguimiento. Un video con el mismo identificador se procesa una sola vez, aunque llegue por Watch y como reel. Los enlaces sin resolver quedan en el recuadro para reintentarlos. Si te aparece una pantalla de acceso, probá con la dirección directa del contenido público.
+
+Clipoteca usa Microsoft Edge sin sesión para las fotos y publicaciones. Si Facebook muestra solo parte de un carrusel, la cola indica el problema. En ese caso podés probar los enlaces individuales. Los perfiles, publicaciones de solo texto, grupos privados y materiales que requieren iniciar sesión quedan fuera de este flujo. La sesión de Instagram no se usa en Facebook.
 
 #### Enlaces de TikTok
 
@@ -91,7 +106,7 @@ Al abrir una tarjeta, hacé clic en la imagen para ampliar el **mosaico**, una v
 | Lo que se dijo en el video | **Transcripción** |
 | El texto preparado para un proyecto propio | **Guion** |
 
-Usá **Copiar texto** para copiar la pestaña elegida. Si hay subtítulos, **Descargar SRT** guarda un archivo con los textos y sus tiempos. **Abrir archivos de la ficha** abre en el Explorador de Windows la carpeta de esa publicación de Instagram o TikTok. Ahí encontrás la ficha, los textos, el mosaico y los subtítulos disponibles.
+Usá **Copiar texto** para copiar la pestaña elegida. Si hay subtítulos, **Descargar SRT** guarda un archivo con los textos y sus tiempos. **Abrir archivos de la ficha** abre en el Explorador de Windows la carpeta de esa publicación de Instagram, TikTok o Facebook. Ahí encontrás la ficha, los textos, el mosaico y los subtítulos disponibles.
 
 ### 3. Decidí qué hacer con la idea
 
@@ -244,7 +259,7 @@ npm start
 
 ### Consultar la biblioteca con un agente de IA
 
-Un agente que pueda leer archivos y ejecutar Node.js en tu computadora puede usar `astra.mjs` desde el repositorio. Para estas consultas, usá la misma carpeta de datos y el mismo puerto que la aplicación. Reemplazá `ID` por el valor `id` que devuelve Clipoteca y `"Proyecto"` por el nombre exacto del editable. Para TikTok, conservá el prefijo `tt_` y todos los dígitos del identificador.
+Un agente que pueda leer archivos y ejecutar Node.js en tu computadora puede usar `astra.mjs` desde el repositorio. Para estas consultas, usá la misma carpeta de datos y el mismo puerto que la aplicación. Reemplazá `ID` por el valor `id` que devuelve Clipoteca y `"Proyecto"` por el nombre exacto del editable. Para TikTok, conservá el prefijo `tt_` y todos los dígitos del identificador. En Facebook usá el identificador completo que devuelve la ficha, incluido el prefijo `fb_`.
 
 | Comando | Para qué sirve |
 | --- | --- |
@@ -255,7 +270,7 @@ Un agente que pueda leer archivos y ejecutar Node.js en tu computadora puede usa
 | `node astra.mjs --avance ID "En montaje" --tipo reel --pedido CÓDIGO` | Informa una etapa. También admite «Guion listo», «Esperando voz» y «Para revisar». |
 | `node astra.mjs --finalizar ID "Proyecto" --tipo reel --pedido CÓDIGO` | Vincula el proyecto y deja la pieza en **Para revisar**. |
 | `node astra.mjs --avance ID "Finalizado" --tipo reel --pedido CÓDIGO` | Cierra la pieza tras verificar el resultado y el proyecto vinculado. |
-| `node astra.mjs --video ID` | Obtiene una copia temporal de un video reservado de Instagram o TikTok durante un máximo de 30 minutos. |
+| `node astra.mjs --video ID` | Obtiene una copia temporal de un video reservado de Instagram, TikTok o Facebook durante un máximo de 30 minutos. |
 | `node astra.mjs --limpiar-video ID` | Retira el video temporal. |
 
 ### Seguimiento de las reservas por pieza

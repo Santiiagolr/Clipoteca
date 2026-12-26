@@ -72,6 +72,8 @@ async function start() {
   backend.once('message', async (message) => {
     if (message.url !== origin) return app.quit()
     win = new BrowserWindow({
+      name: 'clipoteca-main',
+      windowStatePersistence: true,
       width: 1370,
       height: 910,
       minWidth: 700,
@@ -105,7 +107,7 @@ async function start() {
     })
     win.webContents.setWindowOpenHandler(({ url }) => {
       const target = new URL(url)
-      if (['https://www.instagram.com', 'https://www.tiktok.com'].includes(target.origin)) shell.openExternal(target.href)
+      if (['https://www.instagram.com', 'https://www.tiktok.com', 'https://www.facebook.com'].includes(target.origin)) shell.openExternal(target.href)
       return { action: 'deny' }
     })
     win.webContents.session.setPermissionRequestHandler((contents, permission, cb) => {

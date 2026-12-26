@@ -1,9 +1,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { facebook } from './facebook.mjs'
 import { instagram } from './instagram.mjs'
 import { check, deps, isoDate, json, run, enlaces } from './util.mjs'
 
-export const esRed = (origen) => origen === 'Instagram' || origen === 'TikTok'
+export const esRed = (origen) => origen === 'Instagram' || origen === 'TikTok' || origen === 'Facebook'
 
 // Las publicaciones /photo/ pueden tener música. La pista de audio sola no representa las placas.
 export function datosFotos(item, id) {
@@ -58,6 +59,7 @@ async function fotos(ref, tmp, signal, progress) {
 }
 
 export async function descargarRed(ref, tmp, settings, signal, progress) {
+  if (ref.origen === 'Facebook') return facebook(ref, tmp, signal, progress)
   if (ref.origen === 'Instagram') return instagram(ref, tmp, settings, signal, progress)
   const post = enlaces(ref.url).links[0]
   check(post?.origen === 'TikTok' && post.id === ref.id && post.url === ref.url, 'Enlace de TikTok inválido.')

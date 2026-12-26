@@ -585,7 +585,7 @@ let registradas = new Set()
 let carpetaActiva
 const plural = (n, txt) => n + ' ' + txt + (n === 1 ? '' : 's')
 function linkLabel(r) {
-  if (!/^https:\/\/www\.(?:instagram\.com\/(p|reel|tv)\/[\w-]+\/|tiktok\.com\/@[\w.]+\/(?:video|photo)\/\d{15,22})$/i.test(r.url)) return esc(r.titulo || r.id)
+  if (!/^https:\/\/www\.(?:instagram\.com\/(p|reel|tv)\/[\w-]+\/|tiktok\.com\/@[\w.]+\/(?:video|photo)\/\d{15,22}|facebook\.com\/[^\s]+)$/i.test(r.url)) return esc(r.titulo || r.id)
   const label = r.url.slice('https://www.'.length).replace(/\/$/, '')
   return `<a class="postLink" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(label)} ${ico('external-link')}</a>`
 }
@@ -595,7 +595,7 @@ async function preview() {
   $('#start').disabled = true
   $('#pre').replaceChildren()
   if (!texto.trim()) return
-  if (/instagram\.com\/share\/|v[tm]\.tiktok\.com\/|tiktok\.com\/t\//i.test(texto)) {
+  if (/instagram\.com\/share\/|v[tm]\.tiktok\.com\/|tiktok\.com\/t\/|facebook\.com\/share\/|fb\.watch\//i.test(texto)) {
     $('#pre').textContent = 'Consultando enlaces compartidos…'
     await new Promise((resolve) => setTimeout(resolve, 300))
     if (num !== previewNum) return
@@ -619,9 +619,11 @@ async function preview() {
   ].filter(Boolean)
   const primero = new Map()
   $('#pre').innerHTML =
-    `<p>${items.length ? counts.join(' · ') : 'Pegá un enlace de Instagram o TikTok.'}</p>` +
+    `<p>${items.length ? counts.join(' · ') : 'Pegá un enlace de Instagram, TikTok o Facebook.'}</p>` +
     (data.fallidos.length
-      ? '<p>No se pudieron resolver estos enlaces. Volvé a intentar o pegá el enlace directo.</p>' +
+      ? '<p>No se pudieron reconocer estos enlaces. Probá con el enlace directo de cada publicación.</p>' +
+        (data.fallidos.some(url => /facebook\.com|fb\.watch/i.test(url))
+          ? '<p>Si Facebook pide iniciar sesión, copiá la dirección del video o la publicación pública desde el navegador.</p>' : '') +
         data.fallidos.map((url) => `<div class="line">${esc(url)}</div>`).join('')
       : '') +
     orden
@@ -643,18 +645,20 @@ function separarEnlaces() {
   const campo = $('#texto')
   const texto = campo.value
   const inicio =
-    /(?:https?:\/\/)?(?:(?:(?:www|m)\.)?instagram\.com\/(?:share\/(?:(?:p|reels?|tv)\/)?|(?:[\w.]+\/)?(?:p|reels?|tv)\/)|v[tm]\.tiktok\.com\/|(?:(?:www|m)\.)?tiktok\.com\/(?:t\/|@[\w.]+\/(?:video|photo)\/))(?=[\w-]{3})/gi
-  let anterior = -1
+    /(?:https?:\/\/)?(?:(?:(?:www|m)\.)?instagram\.com\/(?:share\/(?:(?:p|reels?|tv)\/)?|(?:[\w.]+\/)?(?:p|reels?|tv)\/)|v[tm]\.tiktok\.com\/|(?:(?:www|m)\.)?tiktok\.com\/(?:t\/|@[\w.]+\/(?:video|photo)\/))(?=[\w-]{3})|(?:https?:\/\/)?(?:(?:www|m|mobile|web|mbasic)\.)?(?:facebook\.com|fb\.watch)\//gi
+  let anterior = -1, facebook = false
   const cortes = []
   for (const m of texto.matchAll(inicio)) {
     const tramo = texto.slice(anterior, m.index)
-    if (anterior >= 0 && /^[\w-]{3,64}\/?(?:[?#][^\s<>"']*)?[,;| \t\u200b]*$/.test(tramo)) {
+    const completo = facebook ? /^[^\s<>"',;|]+[,;| \t\u200b]*$/ : /^[\w-]{3,128}\/?(?:[?#][^\s<>"']*)?[,;| \t\u200b]*$/
+    if (anterior >= 0 && completo.test(tramo)) {
       const separador = tramo.match(/[,;| \t\u200b]*$/)[0]
       cortes.push([m.index - separador.length, m.index])
     } else if (m.index && /[\w.@/-]/.test(texto[m.index - 1])) {
       anterior = -1
       continue
     }
+    facebook = /facebook\.com|fb\.watch/i.test(m[0])
     anterior = m.index + m[0].length
   }
   // Insertar desde el final conserva las posiciones y el cursor del pegado.
@@ -666,7 +670,7 @@ function separarEnlaces() {
     .filter(Boolean)
   const lista =
     lineas.length > 1 &&
-    lineas.every((s) => /^(?:https?:\/\/)?(?:(?:www|m|vt|vm)\.)?(?:instagram|tiktok)\.com\/\S+$/i.test(s))
+    lineas.every((s) => /^(?:https?:\/\/)?(?:(?:www|m|mobile|web|mbasic|vt|vm)\.)?(?:(?:instagram|tiktok|facebook)\.com|fb\.watch)\/\S+$/i.test(s))
   campo.wrap = lista ? 'off' : 'soft'
   if (lista) campo.scrollLeft = 0
 }
@@ -833,7 +837,7 @@ async function detail(id) {
  <div class="modal"><div>${big(r)}
  <div class="meta">${etiquetas(r)}${resumen(r)}${r.mosaico ? bytes(r.mosaico.bytes) : ''}</div>
  <p>${r.fecha ? 'Publicación del ' + date(r.fecha) + ' · ' : ''}Guardada el ${date(r.descarga)}</p>
- <div class="meta">${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${r.origen === 'TikTok' ? 'TikTok' : 'Instagram'} ${ico('arrow-up-right')}</a>` : ''}
+ <div class="meta">${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${r.url.startsWith('https://www.facebook.com/') ? 'Facebook' : r.url.startsWith('https://www.tiktok.com/') ? 'TikTok' : 'Instagram'} ${ico('arrow-up-right')}</a>` : ''}
  ${r.srt ? `<a href="/srt/${r.id}" download="${r.archivo}.srt">Descargar SRT ${ico('download')}</a>` : ''}</div>
  <button data-material="${r.id}">${ico('folder-open')}Abrir archivos de la ficha</button>
  ${projectLinks(r)}${otrasFichas(r)}</div>

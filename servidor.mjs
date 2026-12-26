@@ -282,7 +282,7 @@ async function api(name, b) {
       const registro = lib.detail(b.id)
       check(
         registro.reservada && esRed(registro.origen) && registro.tipo === 'Reel',
-        'Seleccioná un video de Instagram o TikTok en producción.',
+        'Seleccioná un video de Instagram, TikTok o Facebook en producción.',
       )
       quitarVideo(b.id)
       const tmp = path.join(lib.temp, 'clipoteca-' + randomUUID())
