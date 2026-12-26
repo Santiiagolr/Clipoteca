@@ -151,7 +151,10 @@
       <section id="tablero" hidden>
         <div class="heading"><h1>En producción</h1><a class="btn primary" href="#biblioteca/produccion">Elegir publicaciones</a></div>
         <div class="row boardBar"><p id="balance" role="status"></p>
-          <label>Mostrar <select id="verPiezas"><option value="">Todas las piezas</option><option value="reel">Reels</option><option value="historia">Historias</option><option value="carrusel">Carruseles</option></select></label>
+          <div class="row">
+            <label>Mostrar <select id="verPiezas"><option value="">Todas las piezas</option><option value="reel">Reels</option><option value="historia">Historias</option><option value="carrusel">Carruseles</option></select></label>
+            <button id="limpiarFinalizados" disabled><img class="ico" src="/icons/brush-cleaning.svg" alt="" />Limpiar finalizados</button>
+          </div>
         </div>
         <div id="columnas"></div>
       </section>

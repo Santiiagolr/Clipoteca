@@ -18,7 +18,7 @@ En **Referencias** guardás las publicaciones que querés consultar más adelant
 
 ## Instalar en Windows
 
-1. Abrí la [página de descargas](https://github.com/Santiiagolr/clipoteca/releases/latest). En **Assets**, descargá el archivo **`Clipoteca-Setup-1.1.5-x64.exe`**. Ese es el instalador completo. Los archivos **Source code** son para desarrollo.
+1. Abrí la [página de descargas](https://github.com/Santiiagolr/clipoteca/releases/latest). En **Assets**, descargá el archivo **`Clipoteca-Setup-1.1.6-x64.exe`**. Ese es el instalador completo. Los archivos **Source code** son para desarrollo.
 2. Reservá **3 GB libres** además del instalador y espacio para tu biblioteca. Si tenés Clipoteca abierta, cerrala. Hacé doble clic en el archivo descargado y seguí el asistente.
 3. Para empezar, dejá las opciones predeterminadas. La instalación incluye el reconocimiento de texto y el modelo de voz Whisper Large V3 Turbo, que funciona con el procesador de la computadora. Si falta Microsoft Visual C++ x64, el asistente lo descarga y puede pedir permisos de administrador. Si pide reiniciar, reiniciá Windows y ejecutá el instalador otra vez.
 4. Abrí **Clipoteca** desde el menú **Inicio**. También podés crear un acceso directo en el escritorio si el asistente ofrece esa opción. La primera vez vas a ver **Biblioteca → Por utilizar** vacía. Ya podés guardar tu primer enlace.
@@ -26,10 +26,10 @@ En **Referencias** guardás las publicaciones que querés consultar más adelant
 <details>
 <summary>Cómo comprobar la descarga antes de instalar</summary>
 
-El instalador se distribuye sin firma comercial. Para verificar que el archivo esté completo, descargá también `Clipoteca-Setup-1.1.5-x64.exe.sha256` desde la misma versión. Abrí PowerShell en la carpeta que contiene los dos archivos y ejecutá lo siguiente.
+El instalador se distribuye sin firma comercial. Para verificar que el archivo esté completo, descargá también `Clipoteca-Setup-1.1.6-x64.exe.sha256` desde la misma versión. Abrí PowerShell en la carpeta que contiene los dos archivos y ejecutá lo siguiente.
 
 ```powershell
-$archivo = '.\Clipoteca-Setup-1.1.5-x64.exe'
+$archivo = '.\Clipoteca-Setup-1.1.6-x64.exe'
 $esperado = ((Get-Content -LiteralPath "$archivo.sha256" -Raw) -split '\s+')[0]
 (Get-FileHash -LiteralPath $archivo -Algorithm SHA256).Hash -eq $esperado
 ```
@@ -131,6 +131,7 @@ Para preparar un pedido desde Clipoteca, seguí estos pasos.
 3. Pulsá **Reservar y copiar pedido**. Pegá el texto en tu herramienta de IA. Clipoteca conserva el pedido en la PC y espera que lo compartas vos. Si el navegador bloquea el portapapeles, usá **Copiar pedido** o copiá el texto a mano.
 4. Abrí **En producción** para seguir cada pieza. Podés cambiar la etapa desde la tarjeta o arrastrarla a otra columna. El pedido le indica al agente que actualice cada pieza en cuanto cambie de etapa. Las reservas anteriores aparecen como **Sin pedido** y podés elegir **Definir piezas**.
 5. En **Para revisar**, la IA revisora o la que creó la pieza comprueba el resultado y el proyecto vinculado. Si está completo, lo marca como **Finalizado** sin esperar tu aprobación. También podés hacerlo desde el tablero con **Finalizar pieza**. Si pediste un reel y una historia, la publicación sigue reservada hasta terminar ambos. **Cancelar pieza** retira solo ese trabajo. Si cancelás todas las piezas, la ficha vuelve a estar disponible en **Por utilizar**.
+6. Para despejar **Finalizado**, pulsá **Limpiar finalizados** y confirmá la cantidad. Si elegiste un formato en **Mostrar**, solo se retiran las tarjetas de ese formato. El pedido conserva su avance, el historial y los proyectos vinculados.
 
 Si querés encargar un guion suelto, también podés pegar el texto de la ficha en la herramienta que prefieras. Si admite imágenes, también podés adjuntar el mosaico desde **Abrir archivos de la ficha**. Usá la identidad de marca que ya tengas guardada allí o explicá a qué público te dirigís, qué ofrecés y cómo hablás con tus clientes.
 

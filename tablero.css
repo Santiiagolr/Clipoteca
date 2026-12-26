@@ -27,7 +27,9 @@ mark {background:#ffe39d;color:#152435;border-radius:3px}
 .filaLista {padding:12px 0;border-top:1px solid var(--line);justify-content:space-between;gap:8px}
 .filaLista>span {min-width:0;flex:1 1 200px;overflow-wrap:anywhere}
 .boardBar {margin:16px 0 24px;justify-content:space-between}
-.boardBar select {margin-left:10px;padding:9px}
+.boardBar label {flex-direction:row;align-items:center;margin-top:0}
+.boardBar select {padding:10px}
+#balance {margin-top:0}
 #columnas {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;align-items:start}
 #columnas>.empty {grid-column:1/-1}
 .columna {min-height:215px;border-radius:13px;background:var(--panel);padding:11px;border:1px solid var(--line);border-top:3px solid var(--paso,#7d96ac)}

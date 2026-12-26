@@ -12,7 +12,7 @@ const { Biblioteca, defaults } = await import('./biblioteca.mjs')
 const { originales, root, enlaces, deps, crearResolver } = await import('./util.mjs')
 const { historicos, proyectos, indiceProyectos } = await import('./catalogo.mjs')
 
-const { crearPedido, avanzar, tablero, leerPedido } = await import('./produccion.mjs')
+const { crearPedido, avanzar, tablero, leerPedido, limpiarFinalizados } = await import('./produccion.mjs')
 const { buscar, normalizar } = await import('./busqueda.mjs')
 const { fuentes, revisarMedios, elegirMedio } = await import('./catalogo.mjs')
 
@@ -1025,6 +1025,48 @@ test('El tablero también permite finalizar una pieza en revisión con un proyec
   const cierre = avanzar(lib, { ...pieza, etapa:'Finalizado', proyecto:'Ejemplo manual', revision:1 }, true)
   assert.equal(cierre.estado, 'Utilizado')
   assert.equal(cierre.reservada, false)
+})
+
+test('Limpiar Finalizado respeta el filtro y conserva el avance, los enlaces y el historial', t => {
+  const lib = bibliotecaDePrueba(t)
+  proyectoDePrueba('Reel terminado')
+  proyectoDePrueba('Historia terminada')
+  const { id:pedido } = crearPedido(lib, { fichas:[
+    solicitar(lib,'Uno',['reel','historia']), solicitar(lib,'Dos',['historia']),
+  ] })
+  const terminar = (id,tipo,proyecto) => {
+    avanzar(lib,{id,tipo,pedido,etapa:'Para revisar',proyecto})
+    avanzar(lib,{id,tipo,pedido,etapa:'Finalizado'})
+  }
+  terminar('Uno','reel','Reel terminado')
+  terminar('Dos','historia','Historia terminada')
+  const original = leerPedido(lib,pedido)
+  const historial = () => lib.all('SELECT * FROM historial_produccion ORDER BY rowid')
+  const antes = historial()
+  assert.throws(()=>limpiarFinalizados(lib,{tipo:'otro',cantidad:2}),/formato/)
+  assert.throws(()=>limpiarFinalizados(lib,{tipo:'',cantidad:1}),/cambió/)
+  assert.equal(limpiarFinalizados(lib,{tipo:'reel',cantidad:1}).total,1)
+  const [uno,dos] = tablero(lib).grupos
+  assert.deepEqual(uno.piezas.map(p=>p.etapa),['Reservado'])
+  assert.deepEqual(uno.ocultas,['reel'])
+  assert.equal(lib.detail('Uno').reservada,true)
+  assert.equal(dos.piezas[0].etapa,'Finalizado')
+  assert.deepEqual(leerPedido(lib,pedido),original)
+  assert.deepEqual(historial(),antes)
+
+  terminar('Uno','historia','Historia terminada')
+  assert.deepEqual(lib.detail('Uno').resultados,{reel:'Reel terminado',historia:'Historia terminada'})
+  const reabierta = new Biblioteca(lib.settings)
+  t.after(()=>reabierta.db.close())
+  const grupos = tablero(reabierta).grupos
+  assert.deepEqual(grupos.flatMap(g=>g.piezas.map(p=>p.tipo)),['historia','historia'])
+  assert.deepEqual(grupos[0].ocultas,['reel'])
+  assert.equal(limpiarFinalizados(reabierta,{tipo:'',cantidad:2}).total,2)
+  assert.deepEqual(tablero(reabierta).grupos,[])
+  assert.equal(reabierta.lista({carpeta:'utilizados'}).total,2)
+  assert.equal(leerPedido(reabierta,pedido).fichas[0].piezas[0].proyecto,'Reel terminado')
+  reabierta.organizar('eliminar',[reabierta.detail('Uno')],true)
+  assert.deepEqual(reabierta.all('PRAGMA foreign_key_check'),[])
 })
 
 test('Reservas anteriores, filtros acumulables y eliminación directa con limpieza de dependencias', t => {

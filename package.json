@@ -23,7 +23,7 @@
     "hyperframes": "0.10.46"
   },
   "productName": "Clipoteca",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "description": "Biblioteca local de publicaciones de Instagram, TikTok y Facebook",
   "main": "desktop.cjs",
   "devDependencies": {

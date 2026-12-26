@@ -106,25 +106,49 @@ async function prepararPedido(rows, adoptar=false) {
   }
 }
 
+function piezasDelPedido(g) {
+  // Las tarjetas retiradas siguen contando para el avance y el detalle del pedido.
+  if (!g.ocultas?.length) return g.piezas
+  return [...g.piezas, ...g.ocultas.map(tipo=>({tipo,etapa:'Finalizado'}))]
+}
+async function limpiarFinalizados(tipo,cantidad) {
+  const nombre = tipo || 'pieza'
+  const plural = cantidad===1 ? '' : tipo==='carrusel' ? 'es' : 's'
+  if (!confirm(`¿Quitar ${cantidad} ${nombre}${plural} de «Finalizado»?\n\nSe conservan los pedidos, el historial y los proyectos vinculados.`)) return
+  $('#limpiarFinalizados').disabled=true
+  try {
+    const {total} = await api('limpiar-finalizados',{tipo,cantidad})
+    notify(total===1 ? 'Se quitó 1 tarjeta de «Finalizado».' : `Se quitaron ${total} tarjetas de «Finalizado».`)
+  } finally {
+    await poll(true)
+  }
+}
 async function mostrarTablero() {
   const seq = ++boardSeq
+  const limpiar = $('#limpiarFinalizados')
+  limpiar.disabled = true
   const result = await api('tablero')
   if (seq!==boardSeq || view!=='tablero') return
   boardData = result
   const tipo = $('#verPiezas').value
-  const activas = result.grupos.filter(g=>g.piezas.some(p=>p.etapa!=='Finalizado' && p.etapa!=='Cancelado'))
-  $('#balance').textContent = activas.length + ' publicaciones en curso · ' + result.grupos.reduce((n,g)=>n+g.piezas.filter(p=>p.etapa==='Finalizado').length,0)+' piezas finalizadas'
+  const coincide = p=>!tipo || tipo===p.tipo
+  const activas = result.grupos.filter(g=>g.piezas.some(p=>coincide(p) && p.etapa!=='Finalizado' && p.etapa!=='Cancelado'))
+  const cantidad = result.grupos.flatMap(g=>g.piezas).filter(p=>coincide(p) && p.etapa==='Finalizado').length
+  limpiar.disabled = !cantidad
+  limpiar.onclick = ()=>limpiarFinalizados(tipo,cantidad)
+  $('#balance').textContent = (activas.length===1 ? '1 publicación' : activas.length+' publicaciones') +
+    ' en curso · ' + (cantidad===1 ? '1 pieza finalizada' : cantidad+' piezas finalizadas')
   if (!result.grupos.length) {
-    $('#columnas').innerHTML = empty('clapperboard','Todavía no hay pedidos','Elegí publicaciones en Por utilizar y pulsá Preparar con IA.')
+    $('#columnas').innerHTML = empty('clapperboard','No hay piezas en el tablero','Elegí publicaciones en Por utilizar y pulsá Preparar con IA.')
     return
   }
   $('#columnas').innerHTML=result.etapas.map((etapa,n)=>{
     const cards = []
     result.grupos.forEach((g,i)=>{
-      const piezas = g.piezas.filter(p=>p.etapa!=='Cancelado')
-      const hechas = piezas.filter(p=>p.etapa==='Finalizado').length
       g.piezas.forEach((p,j)=>{
-        if (p.etapa!==etapa || (tipo && tipo!==p.tipo)) return
+        if (p.etapa!==etapa || !coincide(p)) return
+        const piezas = piezasDelPedido(g).filter(p=>p.etapa!=='Cancelado')
+        const hechas = piezas.filter(p=>p.etapa==='Finalizado').length
         cards.push(`<article class="pieza" data-clave="${i}-${j}" draggable="${!!g.pedido && n<5}">
           <button data-verpieza="${i}-${j}">${g.imagen ? `<img class="piezaImg" alt="" src="/miniatura/${esc(g.id)}">` : ''}
             <span class="tipoPieza">${esc(formato(p.tipo))}</span><strong>${esc(g.titulo)}</strong>
@@ -156,7 +180,7 @@ async function verPieza(clave) {
     <h3>${esc(formato(p.tipo))} · ${esc(p.etapa)}</h3>
     ${g.pedido ? `<p>${esc(p.voz)}${p.segundos ? ' · '+p.segundos+' s':''} · Actualizado el ${date(p.actualizada)}</p>
     <p>${esc(p.nota)}</p>
-    <ul>${g.piezas.map(x=>`<li>${esc(formato(x.tipo))} · ${esc(x.etapa)}</li>`).join('')}</ul>
+    <ul>${piezasDelPedido(g).map(x=>`<li>${esc(formato(x.tipo))} · ${esc(x.etapa)}</li>`).join('')}</ul>
     ${final?`<p>Proyecto · ${esc(p.proyecto)}</p>`:`
       <label>Etapa<select id="etapaPieza">${htmlOpciones(boardData.etapas.slice(0,5),p.etapa)}</select></label>
       <label>Proyecto<select id="proyectoPieza"><option value="">Sin asignar</option>${htmlOpciones(boardData.proyectos,p.proyecto)}</select></label>

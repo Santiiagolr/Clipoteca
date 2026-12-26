@@ -14,6 +14,10 @@ export function instalarProduccion(db) {
       revision INTEGER NOT NULL DEFAULT 0, actualizada TEXT NOT NULL, activa INTEGER NOT NULL DEFAULT 1,
       PRIMARY KEY(pedido,post,tipo));
     CREATE UNIQUE INDEX IF NOT EXISTS una_pieza_activa ON piezas(post,tipo) WHERE activa=1;
+    CREATE TABLE IF NOT EXISTS finalizadas_ocultas(
+      pedido TEXT NOT NULL, post TEXT NOT NULL, tipo TEXT NOT NULL,
+      PRIMARY KEY(pedido,post,tipo),
+      FOREIGN KEY(pedido,post,tipo) REFERENCES piezas(pedido,post,tipo) ON DELETE CASCADE);
     CREATE TABLE IF NOT EXISTS historial_produccion(
       pedido TEXT,post TEXT,tipo TEXT,fecha TEXT,etapa TEXT,proyecto TEXT,
       FOREIGN KEY(pedido,post,tipo) REFERENCES piezas(pedido,post,tipo) ON DELETE CASCADE);
@@ -105,22 +109,40 @@ export function leerPedido(lib, id) {
   return { ...pedido, fichas, texto:lineas.filter(Boolean).join('\n') }
 }
 
+// La visibilidad en el tablero es independiente del avance y la reserva del pedido.
+export function limpiarFinalizados(lib, { tipo, cantidad }) {
+  check(tipo === '' || formatos.includes(tipo), 'Elegí un formato válido.')
+  check(Number.isInteger(cantidad) && cantidad > 0, 'No hay piezas para limpiar.')
+  return lib.transaction(() => {
+    const { changes } = lib.run(`
+      INSERT INTO finalizadas_ocultas(pedido,post,tipo)
+      SELECT pedido,post,tipo FROM piezas WHERE etapa='Finalizado' AND (?='' OR tipo=?)
+      ON CONFLICT DO NOTHING`, tipo, tipo)
+    check(changes === cantidad, 'El tablero cambió. Revisá las piezas antes de volver a limpiar.')
+    return { total:changes }
+  })
+}
+
 export function tablero(lib) {
   const filas = lib.all(`
-    SELECT p.*,b.fecha,r.datos FROM piezas p JOIN pedidos b ON b.id=p.pedido JOIN refs r ON r.id=p.post
-    WHERE p.activa=1 OR p.etapa='Finalizado' ORDER BY b.fecha DESC,p.orden,p.rowid`)
+    SELECT p.*,b.fecha,r.datos,
+      (SELECT json_group_array(tipo) FROM finalizadas_ocultas WHERE pedido=p.pedido AND post=p.post) AS ocultas
+    FROM piezas p JOIN pedidos b ON b.id=p.pedido JOIN refs r ON r.id=p.post
+    LEFT JOIN finalizadas_ocultas o USING(pedido,post,tipo)
+    WHERE (p.activa=1 OR p.etapa='Finalizado') AND o.pedido IS NULL
+    ORDER BY b.fecha DESC,p.orden,p.rowid`)
   const grupos = new Map()
-  for (const { datos, ...p } of filas) {
+  for (const { datos, ocultas, ...p } of filas) {
     const clave = p.pedido + '/' + p.post
     const d = JSON.parse(datos)
     if (!grupos.has(clave)) grupos.set(clave, { id:p.post,pedido:p.pedido,fecha:p.fecha,
-      titulo:d.titulo,imagen:!!d.mosaico,piezas:[] })
+      titulo:d.titulo,imagen:!!d.mosaico,piezas:[],ocultas:JSON.parse(ocultas) })
     grupos.get(clave).piezas.push(p)
   }
   for (const r of lib.all('SELECT * FROM refs WHERE reservada=1 AND NOT EXISTS(SELECT 1 FROM piezas WHERE activa=1 AND post=refs.id)')) {
     const d = JSON.parse(r.datos)
     grupos.set(r.id,{ id:r.id,titulo:d.titulo,imagen:!!d.mosaico,versionFicha:lib.versionFicha(r),
-      piezas:[{ etapa:'Reservado',tipo:'Sin pedido' }] })
+      piezas:[{ etapa:'Reservado',tipo:'Sin pedido' }],ocultas:[] })
   }
   return { grupos:[...grupos.values()], proyectos:proyectos().map(p=>p.proyecto), etapas }
 }

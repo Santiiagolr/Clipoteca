@@ -8,7 +8,7 @@ import { Biblioteca, defaults, accionesEtiqueta } from './biblioteca.mjs'
 import { accesoProyecto, proyectos, fuentes } from './catalogo.mjs'
 import { sesion, acceso } from './instagram.mjs'
 import { descargarRed, esRed } from './redes.mjs'
-import { crearPedido, leerPedido, tablero, avanzar } from './produccion.mjs'
+import { crearPedido, leerPedido, tablero, avanzar, limpiarFinalizados } from './produccion.mjs'
 import { revisarMedios, elegirMedio } from './catalogo.mjs'
 import { servirVideo, relacionados, medioFicha } from './medios.mjs'
 import { randomUUID } from 'node:crypto'
@@ -197,6 +197,8 @@ async function api(name, b) {
       return crearPedido(lib,b)
     case 'tablero':
       return tablero(lib)
+    case 'limpiar-finalizados':
+      return limpiarFinalizados(lib,b)
     case 'texto-pedido':
       return {texto:leerPedido(lib,b.pedido).texto}
     case 'pedido': {
